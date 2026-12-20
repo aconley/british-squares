@@ -77,3 +77,10 @@ text. Use the GitHub username `aconley` and the noreply address
 - Bit operators on `Bitboard` are fine (the type name says bits).
 - Board layout (`index = 5 * row + col`) lives only in `Square`; other code goes
   through it.
+- Name types by what they are for (`PlaneSymmetry`, `TorusSymmetry`), not by
+  mechanism or by number.
+- `while` loops in const contexts get a one-line comment that `for` is not
+  allowed there.
+- Prefer a property-test framework (`proptest`) over hand-rolled sample sets.
+- After addressing review comments, reply on each GitHub comment with what
+  changed.

@@ -93,6 +93,19 @@ impl Bitboard {
         self.0 == 0
     }
 
+    /// The squares in either set; the `|` operator, usable in `const` code.
+    pub(crate) const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Which squares of row `row` (counted from zero at row 1) are in the set,
+    /// as a number from 0 to 31: bit `c` is set when column `c` (`a` is 0) of
+    /// that row is in the set.
+    #[inline]
+    pub(crate) const fn row_pattern(self, row: usize) -> usize {
+        (self.0 >> (Square::SIDE * row)) as usize & ((1 << Square::SIDE) - 1)
+    }
+
     /// The squares in the set, in index order.
     #[inline]
     pub const fn iter(self) -> SquareIter {

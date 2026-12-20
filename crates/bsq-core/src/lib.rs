@@ -9,6 +9,7 @@ mod display;
 mod position;
 mod rules;
 mod square;
+mod symmetry;
 
 pub use bitboard::{Bitboard, SquareIter};
 pub use display::display_board;

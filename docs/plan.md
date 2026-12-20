@@ -89,13 +89,13 @@ Six stages, each ending with something we can run or measure. Both variants go t
 
 ## Commit plan
 
-The work splits into 27 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
+The work splits into 28 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
 
 | # | Stage | Commit | What it contains | Est. lines |
 | --- | --- | --- | --- | --- |
 | 1 | Core | Workspace and board types | Cargo workspace, CI (fmt, clippy, test), `Square` and `Bitboard` types, `a1` to `e5` parsing and printing, board display | 200 |
 | 2 | Core | Rules and move generation | `Rules` config, plane adjacency, legal move masks, place and pass, game end, scoring with komi, center rule | 300 |
-| 3 | Core | Plane symmetries | Symmetry trait, the 8 rotations and reflections as bit operations, canonical form | 200 |
+| 3 | Core | Plane symmetries | The 8 rotations and reflections, each defined square by square from three reflections and cached as per-row lookup tables; canonical form as the smallest image (the symmetries stay private until another crate needs them) | 200 |
 | 4 | Core | Torus topology | Wrap-around adjacency, the 25 shifts combined with the 8 symmetries, torus canonical form | 200 |
 | 5 | Players | Game record and simple players | `Game` (history, undo, result), `Player` trait, random and greedy players | 250 |
 | 6 | Players | Protocol messages | Command and reply types, parsing and printing, version handshake, error replies | 300 |
@@ -105,21 +105,22 @@ The work splits into 27 commits. Each one is a single logical change, and most l
 | 10 | UI | WebSocket server | Spawns engine processes, bridges JSON messages to the text protocol | 300 |
 | 11 | UI | Board app | TypeScript app (Vite), board for plane and torus, human vs human through the server | 350 |
 | 12 | UI | Game setup and history | Choose human or engine for each side, engine level, komi and variant, move list, undo, evaluation display | 350 |
-| 13 | Oracle | Exact solver | Open-addressing hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
-| 14 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts value and its default komi | 300 |
-| 15 | Alpha-beta | Negamax with a heuristic | Fixed-depth negamax with alpha-beta, first heuristic evaluation, exact scores at the end of the game | 250 |
-| 16 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
-| 17 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `go` in the engine, difficulty levels | 250 |
-| 18 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
-| 19 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
-| 20 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
-| 21 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
-| 22 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
-| 23 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
-| 24 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
-| 25 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
-| 26 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
-| 27 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
+| 13 | Oracle | Benchmarks and faster canonical form | Criterion benchmarks for move generation and `canonical` on both variants; cheaper canonicalization (incremental symmetric hashes updated per move, anchoring torus shifts on a piece of the first player, sharing work between images); expose which symmetry `canonical` chose, which the transposition table and training data need | 300 |
+| 14 | Oracle | Exact solver | Open-addressing hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
+| 15 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts value and its default komi | 300 |
+| 16 | Alpha-beta | Negamax with a heuristic | Fixed-depth negamax with alpha-beta, first heuristic evaluation, exact scores at the end of the game | 250 |
+| 17 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
+| 18 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `go` in the engine, difficulty levels | 250 |
+| 19 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
+| 20 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
+| 21 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
+| 22 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
+| 23 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
+| 24 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
+| 25 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
+| 26 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
+| 27 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
+| 28 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
 ## AlphaZero design
 
