@@ -1,0 +1,57 @@
+# British Squares: working conventions
+
+Read [docs/plan.md](docs/plan.md) for scope. Each PR implements one numbered
+commit from its Commit plan.
+
+## Workflow
+
+- Version control is jj (colocated). One PR per planned commit; amend that
+  commit for review fixes. Never merge; the maintainer merges.
+- Implementation defaults to Sonnet, with Opus for complex commits.
+- Target 200-400 lines of non-test code per commit, but logical cohesion beats
+  hitting the range.
+- Toolchain is pinned to stable via `rust-toolchain.toml`. CI runs fmt, clippy
+  with `-D warnings`, tests, and `cargo doc --no-deps` with
+  `RUSTDOCFLAGS="-D warnings"`.
+
+## Before opening or updating a PR (mandatory)
+
+1. Reread the whole diff as someone new to the codebase.
+2. Run a fresh-context review, always on Opus (a subagent with model `opus`,
+   or `/code-review` on Opus), whichever model wrote the commit, with this
+   checklist:
+   - Public API: is every `pub` item needed now? Prefer private, `pub(crate)`,
+     or `impl Trait` returns over exposing named helper types.
+   - Naming: would a newcomer understand each name without context? Iterator
+     types end in `Iter`.
+   - Efficiency: no redundant passes or work in hot or near-hot code; core code
+     is performance-sensitive.
+   - Cleverness: prefer explicit constructors and methods over non-obvious trait
+     impls (e.g. `Bitboard::from_squares`, not `FromIterator`).
+   - Documentation: every `pub` item has a doc comment; conventions such as
+     indexing are stated where they are defined.
+   - Tests: meaningful, cover edge cases, not just restating the
+     implementation.
+3. Fix what the review finds.
+4. The PR description lists: the public API added or changed, line counts (code
+   vs tests), what the review caught and changed, and anything still uncertain.
+
+## Code conventions
+
+- Squares are row-major: `index = 5 * row + col`, so a1 = 0, e1 = 4, a2 = 5,
+  e5 = 24. Rows 1-5, columns a-e; parsing is lowercase.
+- `unsafe` is forbidden. `Cargo.lock` is committed.
+- Mark small, hot, non-generic methods in library crates `#[inline]`
+  (cross-crate inlining). No `#[inline(always)]` without a benchmark.
+- `Display` and `Debug` output writes straight to the `Formatter`, without
+  building intermediate strings.
+- Keep topology-specific logic (plane vs torus) behind the rules/topology types,
+  not scattered.
+
+## Learned from review
+
+(Add a line here whenever the maintainer's review establishes a new convention.)
+
+- Bit operators on `Bitboard` are fine (the type name says bits).
+- Board layout (`index = 5 * row + col`) lives only in `Square`; other code goes
+  through it.

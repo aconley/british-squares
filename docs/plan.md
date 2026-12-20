@@ -1,0 +1,160 @@
+# British Squares implementation plan
+
+Written 2026-12-20. Source of truth for scope; update it when plans change.
+
+## Overview
+
+We build a Rust engine for British Squares and its torus variant, British Donuts, in six stages. It starts as a live alpha-beta searcher and ends as an AlphaZero-style self-play agent, with a separate TypeScript UI. It is a learning project on the 5x5 board only.
+
+- The 5x5 game has about 8.66 million distinct positions once symmetry is removed, and it is solved as a first-player win by 2 ([solver write-up](https://nullprogram.com/blog/2020/10/19/)).
+- So we can build a perfect **oracle** (a full memoized solve). It is used only to test and grade players, never inside the playing engine.
+- The classical engine searches live on every move: alpha-beta with a transposition table that is rebuilt each game.
+- The AlphaZero agent trains in PyTorch and plays in Rust on CPU, Apple CoreML or CUDA.
+
+## Game rules and variants
+
+Both variants share one rules engine. Only adjacency, symmetry and the first-move rule differ, and they are set by a rules config.
+
+| Rule | British Squares (plane) | British Donuts (torus) |
+| --- | --- | --- |
+| Board | 5x5 | 5x5, edges wrap around |
+| Placement | Not orthogonally next to an opponent's piece; diagonal is fine | Same, with wrap-around neighbours |
+| First move | Not the center | No restriction (every square is equivalent) |
+| Passing and end | A player with no legal move passes; the game ends when neither can move | Same |
+| Score | First player's pieces minus second player's, minus komi | Same |
+| Komi | Variable, default +2 to the second player (perfect play is a draw) | Variable, default set from the oracle's result |
+| Symmetries | 8 (rotations and reflections) | 200 (25 shifts x 8) |
+| Outcome | Win, draw or loss | Same |
+
+The config is `Rules { topology: Plane | Torus, center_first_move_forbidden: bool, komi: i8 }`. Integer komi allows draws, and a half-point komi could be added later if needed.
+
+## Architecture and workspace layout
+
+One Cargo workspace holds the rules core, the players and the tools. Every player talks to the outside through the same protocol, and the UI and the trainer live outside Rust.
+
+Dependency sketch: web UI -> server (WebSocket) -> engine (protocol) <- referee (protocol); engine uses search and az; az <-> trainer (games out, ONNX net in); oracle grades via referee; az, search and oracle all depend on core.
+
+The engine binary loads either the alpha-beta search or the AlphaZero player. The oracle only grades players through the referee and never plays.
+
+| Part | Kind | Language | Role |
+| --- | --- | --- | --- |
+| `core` | library | Rust | Rules, bitboards, move generation, symmetries and canonical form, rules config. No dependencies. |
+| `search` | library | Rust | Live alpha-beta: transposition table, move ordering, iterative deepening, heuristic evaluation |
+| `oracle` | library and CLI | Rust | Full memoized solve and tablebase, for tests and grading only |
+| `az` | library | Rust | MCTS, self-play workers, ONNX inference through `ort` |
+| `engine` | binary | Rust | Speaks the protocol and wraps any player |
+| `referee` | binary | Rust | Runs matches, logs games, rates players, grades against the oracle |
+| `server` | binary | Rust | WebSocket bridge between the web UI and engine processes |
+| `trainer` | package | Python | PyTorch training, ONNX export |
+| `ui` | web app | TypeScript | Board, game setup, analysis view |
+
+Crate names carry a `bsq-` prefix (`core` is `bsq-core`, and so on).
+
+## Engine protocol
+
+Every player, human or engine, sits behind the same line-based text protocol, modelled on GTP (Go) and UCI (chess). A program speaks it over stdin/stdout, and the UI uses it over a WebSocket. Inside Rust, a `Player` trait gives the referee one interface for in-process and external players.
+
+Squares are named `a1` to `e5` (columns a to e, rows 1 to 5), plus `pass`.
+
+| Command | Reply | Purpose |
+| --- | --- | --- |
+| `rules topology=plane center=forbidden komi=2` | `ok` | Set the variant and komi |
+| `newgame` | `ok` | Empty board |
+| `position moves c2 b4 ...` | `ok` | Set a position from a move list |
+| `play d4` / `play pass` | `ok` or `error illegal` | Apply one move |
+| `go movetime 500` / `go depth 8` | `info ...` lines, then `bestmove d2` | Search and choose a move |
+| `eval` | `score +2 exact` or `score +0.7 est` | Report the engine's evaluation |
+| `legal` | `a1 a2 ...` | List legal moves |
+| `show` | Board as text | Debugging |
+| `quit` |  | Exit |
+
+Messages carry a version handshake (`protocol 1`) so the UI and engine can change separately. A JSON form of the same messages can sit on top for the web UI.
+
+## Staged milestones
+
+Six stages, each ending with something we can run or measure. Both variants go through every stage together.
+
+1. **Rules core.** Bitboards (one 25-bit mask per player plus side to move), legal move masks for plane and torus, passing and game end, the 8 and 200 symmetries with a canonical form, and the rules config.
+   - Done when: unit tests pass, and plane counts match the write-up: 4,233,789,642,926,592 playouts, 8,659,987 canonical states, 6,955 terminal states.
+2. **Protocol, referee, simple players and the UI.** Engine binary that speaks the protocol, a referee that runs and logs matches, and random, greedy and terminal human players.
+   - Done when: a human can play a full game against greedy in the terminal and in the browser. The TypeScript UI (commits 10 to 12) ships here.
+3. **Oracle.** Full memoized solve for any variant and komi, written to disk as a tablebase. Only tests and grading use it.
+   - Done when: it reproduces +2 and the opening-move grid from the write-up, and reports the value of Donuts, which sets the Donuts default komi.
+4. **Live alpha-beta engine.** Negamax with alpha-beta, a per-game transposition table keyed on the canonical board, move ordering, iterative deepening with time and depth limits, and a heuristic evaluation (for example, squares only one side can still use) for cut-off nodes.
+   - Done when: at full depth it agrees with the oracle on sampled positions, and depth limits give clear difficulty levels.
+5. **Evaluation harness.** Engine-vs-engine matches with ratings, plus grading against the oracle (blunder rate, average points lost per move). The TypeScript UI already exists by this point (stage 2).
+   - Done when: we have a table of each player's strength, graded against the oracle.
+6. **AlphaZero.** Self-play, training and play, described in the next section.
+   - Done when: the net, with search, plays near-perfectly by oracle grading on both variants, on a laptop CPU.
+
+## Commit plan
+
+The work splits into 27 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
+
+| # | Stage | Commit | What it contains | Est. lines |
+| --- | --- | --- | --- | --- |
+| 1 | Core | Workspace and board types | Cargo workspace, CI (fmt, clippy, test), `Square` and `Bitboard` types, `a1` to `e5` parsing and printing, board display | 200 |
+| 2 | Core | Rules and move generation | `Rules` config, plane adjacency, legal move masks, place and pass, game end, scoring with komi, center rule | 300 |
+| 3 | Core | Plane symmetries | Symmetry trait, the 8 rotations and reflections as bit operations, canonical form | 200 |
+| 4 | Core | Torus topology | Wrap-around adjacency, the 25 shifts combined with the 8 symmetries, torus canonical form | 200 |
+| 5 | Players | Game record and simple players | `Game` (history, undo, result), `Player` trait, random and greedy players | 250 |
+| 6 | Players | Protocol messages | Command and reply types, parsing and printing, version handshake, error replies | 300 |
+| 7 | Players | Engine binary | Stdin/stdout protocol loop that wraps any `Player`, options for choosing the player | 200 |
+| 8 | Players | Referee | Matches between in-process or subprocess players, legality checks, game logs as JSON lines, CLI | 350 |
+| 9 | Players | Terminal human player | Board drawn in the terminal, move entry, play against any engine | 250 |
+| 10 | UI | WebSocket server | Spawns engine processes, bridges JSON messages to the text protocol | 300 |
+| 11 | UI | Board app | TypeScript app (Vite), board for plane and torus, human vs human through the server | 350 |
+| 12 | UI | Game setup and history | Choose human or engine for each side, engine level, komi and variant, move list, undo, evaluation display | 350 |
+| 13 | Oracle | Exact solver | Open-addressing hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
+| 14 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts value and its default komi | 300 |
+| 15 | Alpha-beta | Negamax with a heuristic | Fixed-depth negamax with alpha-beta, first heuristic evaluation, exact scores at the end of the game | 250 |
+| 16 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
+| 17 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `go` in the engine, difficulty levels | 250 |
+| 18 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
+| 19 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
+| 20 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
+| 21 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
+| 22 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
+| 23 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
+| 24 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
+| 25 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
+| 26 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
+| 27 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
+
+## AlphaZero design
+
+The agent is MCTS guided by a small convolutional net, trained by self-play. Each variant gets its own net. Self-play and play run in Rust, and training runs in PyTorch.
+
+**Net.** A small residual CNN on the 5x5 board. Donuts uses circular padding, so the convolutions wrap exactly like the torus.
+
+- Inputs: own pieces, opponent pieces, squares each side may still use, and a constant plane holding komi.
+- Policy head: 26 outputs (25 squares plus pass), illegal moves masked out.
+- Value head: win/draw/loss probabilities. MCTS uses this.
+- Score head (auxiliary): a probability distribution over the final margin before komi, about 51 bins. It gives a denser training signal, and W/D/L at any komi can be read from it: P(win) = P(margin > komi).
+
+**Handling variable komi.** A net trained at one komi is miscalibrated at another, because it learned "win probability given +2". The fix, as in KataGo, is to make komi an input and draw it from a range around the fair value (about ±4) in each self-play game. The policy then learns how to play when it needs a bigger or smaller margin.
+
+**Training loop.** Rust self-play workers write games to disk, the PyTorch trainer reads a window of recent games and exports a new net, and an evaluation step adopts it if it beats the current one. Each position is stored with its 8 (plane) or 200 (torus) symmetric copies, or a random one is sampled.
+
+**Inference.** The net is exported to ONNX and run in Rust with ONNX Runtime (`ort`). It picks CUDA, Apple CoreML or plain CPU at startup. A 5x5 net is small enough that CPU play on a laptop should be fine.
+
+**Experiments.** Every run is graded against the oracle, at several komi values.
+
+- Baseline: fixed komi, no score head.
+- Then: komi input with random komi, plus the score head.
+- Compare: accuracy at the training komi and at other komi values.
+
+## UI
+
+A TypeScript web app connects over a WebSocket to a small local server, and that server runs the engine through the protocol. The engine stays a separate native process, so neural-net inference stays native and fast.
+
+- First version (stage 2): a board for either variant, setting up a game (human or engine on each side, engine level, komi), move history with undo, and an engine evaluation display.
+- Later: an analysis view that shows the oracle's value for every legal move, for learning and debugging.
+- Possible later: a Mac desktop app with Tauri, or the alpha-beta engine compiled to WASM so the page runs with no server.
+
+## Open items
+
+- Repository: aconley/british-squares (private, MIT), developed with jj, one PR per planned commit.
+- Heuristic evaluation for the alpha-beta engine: start simple and tune it in stage 5.
+- Komi range for self-play: ±4 around the fair value is a starting guess.
+- Python environment and GPU for training: to settle before stage 6.
