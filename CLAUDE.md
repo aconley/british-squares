@@ -36,6 +36,28 @@ commit from its Commit plan.
 4. The PR description lists: the public API added or changed, line counts (code
    vs tests), what the review caught and changed, and anything still uncertain.
 
+Small follow-up changes requested in the maintainer's review need only a reread
+plus CI; the full Opus review is for each PR's first version and any substantive
+rework.
+
+## Commit messages and PR descriptions
+
+Write for someone reading the project history later, without the plan open.
+
+1. First line (commit subject and PR title): what the change does, in plain
+   words, plus anything unusual. Never "Commit N of the plan" or a stack
+   position.
+2. Then a brief, human-readable paragraph of 2-3 sentences: why we are doing
+   it, what it enables, and the main design idea.
+3. Only then the detail: public API, review notes, line counts, and plan or
+   stack context (at the end, as a low-level detail).
+
+## Privacy
+
+Never put the maintainer's real name or personal email in files, commits or PR
+text. Use the GitHub username `aconley` and the noreply address
+`2012806+aconley@users.noreply.github.com`.
+
 ## Code conventions
 
 - Squares are row-major: `index = 5 * row + col`, so a1 = 0, e1 = 4, a2 = 5,

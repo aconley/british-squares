@@ -26,7 +26,7 @@ Both variants share one rules engine. Only adjacency, symmetry and the first-mov
 | Symmetries | 8 (rotations and reflections) | 200 (25 shifts x 8) |
 | Outcome | Win, draw or loss | Same |
 
-The config is `Rules { topology: Plane | Torus, center_first_move_forbidden: bool, komi: i8 }`. Integer komi allows draws, and a half-point komi could be added later if needed.
+The config is `Rules { topology: Plane | Torus, komi: i8 }`. The center rule follows from the topology (`Rules::center_first_move_forbidden()`): on for the plane, off for the torus. Integer komi allows draws, and a half-point komi could be added later if needed.
 
 ## Architecture and workspace layout
 

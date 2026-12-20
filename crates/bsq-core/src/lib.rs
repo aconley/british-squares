@@ -1,12 +1,17 @@
-//! Core types for British Squares, a two-player placement game on a 5x5 board.
+//! Core types and rules for British Squares, a two-player placement game on a
+//! 5x5 board.
 //!
-//! Nothing here depends on the board's topology (which squares are adjacent),
-//! so the same types can serve the torus variant, British Donuts.
+//! Only [`Topology`] knows which squares are adjacent, so the rest can serve
+//! the torus variant, British Donuts.
 
 mod bitboard;
 mod display;
+mod position;
+mod rules;
 mod square;
 
 pub use bitboard::{Bitboard, SquareIter};
 pub use display::display_board;
+pub use position::{IllegalMove, Move, Outcome, Position, Side};
+pub use rules::{Rules, Topology};
 pub use square::{ParseSquareError, Square};

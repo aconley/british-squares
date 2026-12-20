@@ -18,6 +18,9 @@ impl Square {
     /// Number of squares on the board.
     pub const COUNT: usize = Self::SIDE * Self::SIDE;
 
+    /// The middle square, `c3`.
+    pub const CENTER: Self = Self((Self::COUNT / 2) as u8);
+
     /// The square with the given index, or `None` if `index` is off the board.
     #[inline]
     pub const fn from_index(index: usize) -> Option<Self> {
@@ -140,6 +143,11 @@ mod tests {
         for (name, index) in [("a1", 0), ("e1", 4), ("a2", 5), ("a5", 20), ("e5", 24)] {
             assert_eq!(name.parse::<Square>().unwrap().index(), index, "{name}");
         }
+    }
+
+    #[test]
+    fn center_is_c3() {
+        assert_eq!(Square::CENTER.to_string(), "c3");
     }
 
     #[test]
