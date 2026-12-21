@@ -4,10 +4,9 @@
 //! A flat board has the eight symmetries of a square, the [`PlaneSymmetry`]s. A
 //! torus has those too, and can also be [`Shift`]ed any number of columns and
 //! rows (opposite edges are joined, so nothing falls off), which gives 25 times
-//! as many: 200 [`TorusSymmetry`]s, each a plane symmetry followed by a shift.
-//! [`Topology::shifts`](crate::Topology::shifts) says which shifts a board
-//! allows.
+//! as many: 200 [`TorusSymmetry`]s, each a shift followed by a plane symmetry.
 
+use crate::board_pair::BoardPair;
 use crate::{Bitboard, Position, Side, Square, Topology};
 
 /// One of the eight symmetries of the square board: four rotations, and the
@@ -73,8 +72,9 @@ impl PlaneSymmetry {
         }
     }
 
-    /// Where this symmetry sends `square`. Written for clarity, not speed; the
-    /// code that runs is the table lookup in [`PlaneSymmetry::apply`].
+    /// Where this symmetry sends `square`. This defines the symmetry; whole sets
+    /// of squares go through the faster table lookup in
+    /// [`PlaneSymmetry::apply`].
     const fn move_square(self, square: Square) -> Square {
         let reflections = self.reflections();
         let mut moved = square;
@@ -85,6 +85,16 @@ impl PlaneSymmetry {
             step += 1;
         }
         moved
+    }
+
+    /// The symmetry that undoes this one: the opposite turn for a quarter turn,
+    /// and for all the others the symmetry itself.
+    const fn inverse(self) -> Self {
+        match self {
+            PlaneSymmetry::Rotate90 => PlaneSymmetry::Rotate270,
+            PlaneSymmetry::Rotate270 => PlaneSymmetry::Rotate90,
+            _ => self,
+        }
     }
 
     /// The image of a set of squares, found by moving each square. This is the
@@ -201,21 +211,32 @@ impl Shift {
     /// Moves nothing.
     pub(crate) const NONE: Shift = Shift { cols: 0, rows: 0 };
 
-    /// Every shift, row by row, starting with [`Shift::NONE`].
-    pub(crate) const ALL: [Shift; Square::COUNT] = {
-        let mut all = [Shift::NONE; Square::COUNT];
-        let mut index = 0;
-        // `while`, not `for`: `for` loops are not allowed in const contexts.
-        while index < Square::COUNT {
-            let square = Square::from_index(index).unwrap();
-            all[index] = Shift {
-                cols: square.col() as u8,
-                rows: square.row() as u8,
-            };
-            index += 1;
+    /// The shift that brings `square` to the center of the board.
+    #[inline]
+    const fn to_center(square: Square) -> Self {
+        let center = Square::CENTER;
+        // Adding SIDE keeps the difference from going below zero.
+        Shift {
+            cols: ((center.col() + Square::SIDE - square.col()) % Square::SIDE) as u8,
+            rows: ((center.row() + Square::SIDE - square.row()) % Square::SIDE) as u8,
         }
-        all
-    };
+    }
+
+    /// The shift that undoes this one.
+    const fn inverse(self) -> Self {
+        let side = Square::SIDE as u8;
+        Shift {
+            cols: (side - self.cols) % side,
+            rows: (side - self.rows) % side,
+        }
+    }
+
+    /// Where this shift sends `square`.
+    const fn move_square(self, square: Square) -> Square {
+        let col = (square.col() + self.cols as usize) % Square::SIDE;
+        let row = (square.row() + self.rows as usize) % Square::SIDE;
+        Square::from_col_row(col, row).unwrap()
+    }
 
     /// The image of a set of squares: the columns shift first, then the rows.
     /// The order does not matter, since the two never interfere.
@@ -230,36 +251,43 @@ impl Shift {
     }
 }
 
-/// A symmetry of the torus: a [`PlaneSymmetry`], then a [`Shift`]. Every one
-/// of the torus's 200 symmetries can be written this way.
+/// A symmetry of the board: a way to move all 25 squares at once that keeps
+/// neighbors next to each other. [`Position::canonical_with_symmetry`] returns
+/// the one it used, so that a caller can translate moves between a position and
+/// its canonical form.
 ///
-/// The flat board's canonical form also goes through this type, with only
-/// [`Shift::NONE`], so that both topologies share one search loop.
+/// It is a cyclic shift of the columns and rows, then a rotation or
+/// reflection. Every one of the torus's 200 symmetries can be written this
+/// way. The flat board's eight are the ones that do not shift, so the same type
+/// serves both boards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TorusSymmetry {
-    plane: PlaneSymmetry,
+pub struct TorusSymmetry {
     shift: Shift,
+    plane: PlaneSymmetry,
 }
 
 impl TorusSymmetry {
-    /// Moves nothing.
-    pub(crate) const IDENTITY: TorusSymmetry = TorusSymmetry {
-        plane: PlaneSymmetry::Identity,
-        shift: Shift::NONE,
-    };
-
-    /// The image of a set of squares: the plane symmetry is applied first (by
-    /// table lookup, see [`PlaneSymmetry::apply`]), then the shift.
+    /// Where this symmetry sends `square`: from a square of the position to the
+    /// matching square of its canonical form.
     #[inline]
-    pub(crate) fn apply(self, set: Bitboard) -> Bitboard {
-        let moved = self.plane.apply(set);
-        // Always the case on the flat board, where skipping the shift makes
-        // `Position::canonical` about a fifth faster.
-        if self.shift == Shift::NONE {
-            moved
-        } else {
-            self.shift.apply(moved)
-        }
+    pub const fn move_square(self, square: Square) -> Square {
+        self.plane.move_square(self.shift.move_square(square))
+    }
+
+    /// The square that this symmetry sends to `square`: from a square of the
+    /// canonical form back to the matching square of the position. Undoes
+    /// [`TorusSymmetry::move_square`].
+    #[inline]
+    pub const fn move_square_back(self, square: Square) -> Square {
+        let unturned = self.plane.inverse().move_square(square);
+        self.shift.inverse().move_square(unturned)
+    }
+
+    /// The image of a set of squares: the shift is applied first, then the plane
+    /// symmetry (by table lookup, see [`PlaneSymmetry::apply`]).
+    #[inline]
+    fn apply(self, set: Bitboard) -> Bitboard {
+        self.plane.apply(self.shift.apply(set))
     }
 }
 
@@ -269,53 +297,90 @@ impl Position {
     /// shifts. Two positions under the same rules have the same canonical form
     /// exactly when a symmetry carries one to the other.
     ///
-    /// The representative is the image whose first player's pieces, then
-    /// second player's pieces, have the smallest [`Bitboard::bits`].
-    ///
-    /// Each plane symmetry is looked up once per board, then shifted every way
-    /// the topology allows (on the flat board, not at all). The second player's
-    /// board matters only for candidates whose first-player image is no larger
-    /// than the best so far.
+    /// Which image is the representative is not part of the interface. See
+    /// [`Position::canonical_with_symmetry`] to learn how it was reached.
+    #[inline]
     pub fn canonical(&self) -> Self {
-        // Naming the topology in each arm makes its shifts a constant there, so
-        // the compiler builds a separate loop for each. On the flat board the
-        // only shift is none, which then costs nothing; one loop for both
-        // made the flat board about twice as slow.
-        match self.rules().topology {
-            Topology::Plane => self.smallest_image(Topology::Plane.shifts()),
-            Topology::Torus => self.smallest_image(Topology::Torus.shifts()),
-        }
+        self.canonical_with_symmetry().0
     }
 
-    /// The smallest image of this position (see [`Position::canonical`]) under
-    /// the symmetries made of any plane symmetry followed by one of `shifts`.
-    // `always`: with plain `#[inline]` the compiler declined to inline this,
-    // and canonical form on the flat board took about 66 ns instead of 31
-    // (ad-hoc timing; criterion benchmarks come in a later commit).
-    #[inline(always)]
-    fn smallest_image(&self, shifts: &[Shift]) -> Self {
+    /// The [canonical form](Position::canonical) of this position, and a
+    /// symmetry that turns this position into it. For a position that is itself
+    /// symmetric there are several; which one is returned is unspecified.
+    pub fn canonical_with_symmetry(&self) -> (Self, TorusSymmetry) {
         let (first, second) = (self.pieces(Side::First), self.pieces(Side::Second));
-        let mut best = TorusSymmetry::IDENTITY;
-        let mut best_key = (first.bits(), second.bits());
-        for plane in PlaneSymmetry::ALL {
-            let (first_moved, second_moved) = match plane {
-                // Saves two lookups, a noticeable share on the flat board.
-                PlaneSymmetry::Identity => (first, second),
-                _ => (plane.apply(first), plane.apply(second)),
-            };
-            for &shift in shifts {
-                let first_bits = shift.apply(first_moved).bits();
-                if first_bits > best_key.0 {
-                    continue;
-                }
-                let key = (first_bits, shift.apply(second_moved).bits());
-                if key < best_key {
-                    (best, best_key) = (TorusSymmetry { plane, shift }, key);
-                }
+        // Each arm makes its own image, so that the compiler sees that the flat
+        // board's shift is none and leaves it out, which is about 20% faster.
+        match self.rules().topology {
+            Topology::Plane => {
+                let (pieces, plane) = BoardPair::new(first, second).smallest_plane_image();
+                let shift = Shift::NONE;
+                let symmetry = TorusSymmetry { shift, plane };
+                let canonical = self.image(pieces.boards(), |set| symmetry.apply(set));
+                (canonical, symmetry)
+            }
+            Topology::Torus => {
+                let (pieces, symmetry) = canonical_torus_image(first, second);
+                let canonical = self.image(pieces.boards(), |set| symmetry.apply(set));
+                (canonical, symmetry)
             }
         }
-        self.map_boards(|set| best.apply(set))
     }
+}
+
+/// The canonical form of a position on the torus, given by both players'
+/// pieces, and a symmetry that leads to it.
+///
+/// Rather than compare all 200 images, this compares only those that bring one
+/// of the [`anchors`] to the center. The rotations and reflections leave the
+/// center in place, so each anchor gives eight images: shift the anchor to the
+/// center, then take the smallest [`BoardPair`] among the plane symmetries.
+/// The smallest over all anchors is the canonical form. Moving the position by
+/// a symmetry moves its anchors along, so every image of the position compares
+/// the same candidates.
+#[inline]
+fn canonical_torus_image(first: Bitboard, second: Bitboard) -> (BoardPair, TorusSymmetry) {
+    anchors(first, second)
+        .iter()
+        .map(|anchor| {
+            let shift = Shift::to_center(anchor);
+            let centered = BoardPair::new(shift.apply(first), shift.apply(second));
+            let (image, plane) = centered.smallest_plane_image();
+            (image, TorusSymmetry { shift, plane })
+        })
+        .min_by_key(|&(image, _)| image)
+        .expect("there is at least one anchor")
+}
+
+/// A few squares of a torus position, picked by a rule that depends only on how
+/// the pieces lie relative to each other, not on where they are: the anchors of
+/// a moved position are the anchors of the original, moved the same way. Never
+/// empty.
+///
+/// Each player's pieces are split into those with a piece of the same player
+/// next to them and those without. The smallest of these four groups that is
+/// not empty holds the anchors; in random games that is fewer than two squares
+/// on average. On the empty board, where all squares are alike, any square will
+/// do.
+#[inline]
+fn anchors(first: Bitboard, second: Bitboard) -> Bitboard {
+    let mut smallest = Bitboard::from_square(Square::CENTER);
+    let mut smallest_count = usize::MAX;
+    for pieces in [first, second] {
+        let last = Square::SIDE - 1;
+        // Shifting by `last` is shifting back by one.
+        let beside_a_piece = pieces.cycle_columns(1)
+            | pieces.cycle_columns(last)
+            | pieces.cycle_rows(1)
+            | pieces.cycle_rows(last);
+        for group in [pieces & beside_a_piece, pieces - beside_a_piece] {
+            let count = group.count();
+            if count != 0 && count < smallest_count {
+                (smallest, smallest_count) = (group, count);
+            }
+        }
+    }
+    smallest
 }
 
 #[cfg(test)]
@@ -325,13 +390,26 @@ mod tests {
     use super::*;
     use crate::{Move, Rules};
 
-    /// Every symmetry of a board with this topology: each plane symmetry,
-    /// followed by each shift the topology allows.
+    /// All 25 shifts of the torus, row by row, starting with [`Shift::NONE`].
+    fn all_shifts() -> Vec<Shift> {
+        Square::all()
+            .map(|square| Shift {
+                cols: square.col() as u8,
+                rows: square.row() as u8,
+            })
+            .collect()
+    }
+
+    /// Every symmetry of a board with this topology: each shift it allows,
+    /// followed by each plane symmetry.
     fn symmetries(topology: Topology) -> Vec<TorusSymmetry> {
-        let shifts = topology.shifts();
+        let shifts = match topology {
+            Topology::Plane => vec![Shift::NONE],
+            Topology::Torus => all_shifts(),
+        };
         shifts
             .iter()
-            .flat_map(|&shift| PlaneSymmetry::ALL.map(|plane| TorusSymmetry { plane, shift }))
+            .flat_map(|&shift| PlaneSymmetry::ALL.map(|plane| TorusSymmetry { shift, plane }))
             .collect()
     }
 
@@ -357,9 +435,9 @@ mod tests {
     }
 
     /// Picks one of the 25 torus shifts. A failing case shrinks toward
-    /// [`Shift::NONE`], the first in [`Shift::ALL`].
+    /// [`Shift::NONE`], the first in [`all_shifts`].
     fn any_shift() -> impl Strategy<Value = Shift> {
-        prop::sample::select(Shift::ALL.to_vec())
+        prop::sample::select(all_shifts())
     }
 
     /// Picks one of the 200 torus symmetries, which include the flat board's
@@ -391,22 +469,9 @@ mod tests {
         })
     }
 
-    /// The image of one square under `shift`, from its column and row: each
-    /// moves along, counting modulo 5.
-    fn shift_square(shift: Shift, square: Square) -> Square {
-        let col = (square.col() + shift.cols as usize) % Square::SIDE;
-        let row = (square.row() + shift.rows as usize) % Square::SIDE;
-        Square::from_col_row(col, row).unwrap()
-    }
-
-    /// The image of one square under `symmetry`: the plane symmetry, then the
-    /// shift.
-    fn move_square_by(symmetry: TorusSymmetry, square: Square) -> Square {
-        shift_square(symmetry.shift, symmetry.plane.move_square(square))
-    }
-
     fn symmetry_position(symmetry: TorusSymmetry, position: &Position) -> Position {
-        position.map_boards(|set| symmetry.apply(set))
+        let pieces = [Side::First, Side::Second].map(|side| symmetry.apply(position.pieces(side)));
+        position.image(pieces, |set| symmetry.apply(set))
     }
 
     /// Where `symmetry` sends each square, in index order.
@@ -416,7 +481,7 @@ mod tests {
 
     /// Where `symmetry` sends each square, in index order.
     fn symmetry_images(symmetry: TorusSymmetry) -> Vec<Square> {
-        Square::all().map(|s| move_square_by(symmetry, s)).collect()
+        Square::all().map(|s| symmetry.move_square(s)).collect()
     }
 
     #[test]
@@ -556,8 +621,8 @@ mod tests {
     fn shifts_move_squares_as_documented() {
         let shift = Shift { cols: 2, rows: 1 };
         // a1 moves two columns and one row; e5 wraps around both edges.
-        assert_eq!(shift_square(shift, square("a1")), square("c2"));
-        assert_eq!(shift_square(shift, square("e5")), square("b1"));
+        assert_eq!(shift.move_square(square("a1")), square("c2"));
+        assert_eq!(shift.move_square(square("e5")), square("b1"));
         let set = Bitboard::from_squares([square("a1"), square("e5")]);
         assert_eq!(
             shift.apply(set),
@@ -567,16 +632,71 @@ mod tests {
     }
 
     #[test]
-    fn all_shifts_start_with_none() {
-        assert_eq!(Shift::ALL[0], Shift::NONE);
+    fn to_center_brings_each_square_to_the_center() {
+        for square in Square::all() {
+            assert_eq!(Shift::to_center(square).move_square(square), Square::CENTER);
+        }
+        assert_eq!(Shift::to_center(Square::CENTER), Shift::NONE);
     }
 
     #[test]
-    fn all_shifts_are_distinct_and_in_range() {
-        let distinct: std::collections::HashSet<(u8, u8)> =
-            Shift::ALL.iter().map(|s| (s.cols, s.rows)).collect();
-        assert_eq!(distinct.len(), Square::COUNT);
-        assert!(Shift::ALL.iter().all(|s| s.cols < 5 && s.rows < 5));
+    fn moving_a_square_back_undoes_every_symmetry() {
+        for symmetry in symmetries(Topology::Torus) {
+            for square in Square::all() {
+                let moved = symmetry.move_square(square);
+                assert_eq!(symmetry.move_square_back(moved), square, "{symmetry:?}");
+            }
+        }
+    }
+
+    fn squares(names: &[&str]) -> Bitboard {
+        Bitboard::from_squares(names.iter().map(|name| square(name)))
+    }
+
+    #[test]
+    fn anchors_can_be_the_pieces_that_stand_alone() {
+        // a1 and e1 touch around the edge of the torus, so c3 is a smaller
+        // group, and smaller than the second player's two.
+        let first = squares(&["a1", "e1", "c3"]);
+        assert_eq!(anchors(first, squares(&["b4", "d5"])), squares(&["c3"]));
+    }
+
+    #[test]
+    fn anchors_can_be_the_pieces_that_touch() {
+        let first = squares(&["a1", "e1"]);
+        let second = squares(&["b2", "d2", "c4"]);
+        assert_eq!(anchors(first, second), first);
+    }
+
+    #[test]
+    fn anchors_can_be_the_second_players_pieces() {
+        assert_eq!(
+            anchors(squares(&["a1", "e1"]), squares(&["c4"])),
+            squares(&["c4"])
+        );
+    }
+
+    #[test]
+    fn a_symmetric_torus_position_has_one_canonical_form() {
+        // The two pairs of pieces trade places under a half turn and a shift,
+        // so several symmetries lead to the canonical form.
+        let mut position = Position::new(Rules::BRITISH_DONUTS);
+        for name in ["a1", "c1", "a3", "c3"] {
+            position.play(Move::Place(square(name))).unwrap();
+        }
+        let images: std::collections::HashSet<Position> = symmetries(Topology::Torus)
+            .into_iter()
+            .map(|symmetry| symmetry_position(symmetry, &position))
+            .collect();
+        assert!(images.len() < 200, "the position should be symmetric");
+        for image in images {
+            assert_eq!(image.canonical(), position.canonical());
+        }
+    }
+
+    #[test]
+    fn the_empty_board_has_one_anchor() {
+        assert_eq!(anchors(Bitboard::EMPTY, Bitboard::EMPTY).count(), 1);
     }
 
     #[test]
@@ -588,7 +708,6 @@ mod tests {
                 symmetries.iter().map(|&s| symmetry_images(s)).collect();
             assert_eq!(maps.len(), count, "{topology:?}: all different");
         }
-        assert_eq!(Topology::Plane.shifts(), [Shift::NONE]);
     }
 
     /// Every symmetry moves a set square by square (it maps each bit on its
@@ -599,7 +718,7 @@ mod tests {
             for square in Square::all() {
                 assert_eq!(
                     symmetry.apply(Bitboard::from_square(square)),
-                    Bitboard::from_square(move_square_by(symmetry, square)),
+                    Bitboard::from_square(symmetry.move_square(square)),
                     "{symmetry:?} {square}"
                 );
             }
@@ -639,7 +758,7 @@ mod tests {
                 for square in Square::all() {
                     assert_eq!(
                         symmetry.apply(topology.neighbors(square)),
-                        topology.neighbors(move_square_by(symmetry, square)),
+                        topology.neighbors(symmetry.move_square(square)),
                         "{topology:?} {symmetry:?} {square}"
                     );
                 }
@@ -684,7 +803,7 @@ mod tests {
     proptest! {
         #[test]
         fn shifting_agrees_with_moving_each_square(shift in any_shift(), set in any_bitboard()) {
-            let expected = Bitboard::from_squares(set.iter().map(|s| shift_square(shift, s)));
+            let expected = Bitboard::from_squares(set.iter().map(|s| shift.move_square(s)));
             prop_assert_eq!(shift.apply(set), expected);
         }
 
@@ -693,7 +812,7 @@ mod tests {
             symmetry in any_torus_symmetry(),
             set in any_bitboard(),
         ) {
-            let expected = Bitboard::from_squares(set.iter().map(|s| move_square_by(symmetry, s)));
+            let expected = Bitboard::from_squares(set.iter().map(|s| symmetry.move_square(s)));
             prop_assert_eq!(symmetry.apply(set), expected);
         }
 
@@ -714,17 +833,31 @@ mod tests {
         }
 
         #[test]
-        fn the_canonical_form_is_the_smallest_image(position in any_position()) {
+        fn anchors_move_with_the_pieces(
+            symmetry in any_torus_symmetry(),
+            position in any_position(),
+        ) {
+            let [first, second] = [Side::First, Side::Second].map(|side| position.pieces(side));
+            // On the empty board the anchor is fixed instead.
+            prop_assume!(!first.is_empty());
+            prop_assert_eq!(
+                anchors(symmetry.apply(first), symmetry.apply(second)),
+                symmetry.apply(anchors(first, second)),
+            );
+        }
+
+        #[test]
+        fn the_symmetry_turns_the_position_into_its_canonical_form(position in any_position()) {
+            let (canonical, symmetry) = position.canonical_with_symmetry();
+            prop_assert!(symmetries(position.rules().topology).contains(&symmetry));
+            prop_assert_eq!(symmetry_position(symmetry, &position), canonical);
+            prop_assert_eq!(position.canonical(), canonical);
+        }
+
+        #[test]
+        fn a_canonical_form_is_its_own_canonical_form(position in any_position()) {
             let canonical = position.canonical();
-            let key = |p: &Position| (p.pieces(Side::First).bits(), p.pieces(Side::Second).bits());
-            let smallest = symmetries(position.rules().topology)
-                .into_iter()
-                .map(|s| symmetry_position(s, &position))
-                .min_by_key(key)
-                .unwrap();
-            prop_assert_eq!(canonical, smallest);
             prop_assert_eq!(canonical.canonical(), canonical);
-            prop_assert_eq!(canonical.to_move(), position.to_move());
         }
 
         #[test]

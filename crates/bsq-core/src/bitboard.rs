@@ -63,6 +63,13 @@ impl Bitboard {
         self.0
     }
 
+    /// The set whose raw mask is the low 25 bits of `bits`. The rest are
+    /// ignored.
+    #[inline]
+    pub(crate) const fn from_bits(bits: u32) -> Self {
+        Self(bits & Self::FULL.0)
+    }
+
     /// Whether `square` is in the set.
     #[inline]
     pub const fn contains(self, square: Square) -> bool {

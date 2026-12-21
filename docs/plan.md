@@ -108,7 +108,7 @@ The work splits into 28 commits. Each one is a single logical change, and most l
 | 10 | UI | WebSocket server | Owns the game and runs the engines for each connection; JSON actions in, whole game states out | 300 |
 | 11 | UI | Board app | TypeScript app (React, Vite), served by the server, board for plane and torus, human vs human through the server | 350 |
 | 12 | UI | Game setup and history | Choose human or engine for each side, komi and variant, move list, undo; a slower pace for engine moves that do not follow a human's | 350 |
-| 13 | Oracle | Benchmarks and faster canonical form | Criterion benchmarks for move generation and `canonical` on both variants; cheaper canonicalization (incremental symmetric hashes updated per move, anchoring torus shifts on a piece of the first player, sharing work between images); expose which symmetry `canonical` chose, which the transposition table and training data need | 300 |
+| 13 | Oracle | Benchmarks and faster canonical form | Criterion benchmarks for move generation and `canonical` on both variants; cheaper canonicalization (both boards reflected together in one integer, torus shifts limited to those that center one of a few anchor pieces); expose which symmetry `canonical` chose, which the transposition table and training data need | 300 |
 | 14 | Oracle | Exact solver | Open-addressing hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
 | 15 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts value and its default komi | 300 |
 | 16 | Alpha-beta | Negamax with a heuristic | Fixed-depth negamax with alpha-beta, first heuristic evaluation, exact scores at the end of the game | 250 |

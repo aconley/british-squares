@@ -216,13 +216,18 @@ impl Position {
         })
     }
 
-    /// This position with every set of squares replaced by its image. `image`
-    /// must be a symmetry of the board.
+    /// The image of this position under a symmetry of the board. `pieces` is the
+    /// image of both players' pieces, which the caller already has from choosing
+    /// the symmetry; `image` applies the symmetry to a set of squares.
     #[inline]
-    pub(crate) fn map_boards(&self, image: impl Fn(Bitboard) -> Bitboard) -> Self {
+    pub(crate) fn image(
+        &self,
+        pieces: [Bitboard; 2],
+        image: impl Fn(Bitboard) -> Bitboard,
+    ) -> Self {
         Self {
-            pieces: self.pieces.map(&image),
-            blocked: self.blocked.map(&image),
+            pieces,
+            blocked: self.blocked.map(image),
             ..*self
         }
     }

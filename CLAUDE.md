@@ -111,3 +111,5 @@ text. Use the GitHub username `aconley` and the noreply address
   dead branch, not `main`. Before the maintainer merges, check each PR's base
   is `main` or an open PR's branch.
 - Command-line parsing uses `clap`'s derive API in every binary.
+- A function's doc comment says what it does. How it does it, such as bit
+  distances and masks, goes in comments inside the function.

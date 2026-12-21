@@ -4,7 +4,6 @@ use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
-use crate::symmetry::Shift;
 use crate::{Bitboard, Square};
 
 /// How the edges of the board behave.
@@ -17,19 +16,6 @@ pub enum Topology {
 }
 
 impl Topology {
-    /// The shifts that move the board onto itself, keeping the adjacency of
-    /// squares: on the torus, where opposite edges are joined, all 25; on the
-    /// flat board, whose edges are walls, only [`Shift::NONE`]. Every one of
-    /// them can follow any of the eight rotations and reflections, so these
-    /// pick out the board's symmetries.
-    #[inline]
-    pub(crate) fn shifts(self) -> &'static [Shift] {
-        match self {
-            Self::Plane => &[Shift::NONE],
-            Self::Torus => &Shift::ALL,
-        }
-    }
-
     /// The squares orthogonally adjacent to `square`.
     #[inline]
     pub(crate) fn neighbors(self, square: Square) -> Bitboard {

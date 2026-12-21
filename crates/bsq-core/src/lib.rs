@@ -5,6 +5,7 @@
 //! the torus variant, British Donuts.
 
 mod bitboard;
+mod board_pair;
 mod display;
 mod position;
 mod rules;
@@ -16,3 +17,4 @@ pub use display::display_board;
 pub use position::{IllegalMove, Move, Outcome, ParseMoveError, Position, Side};
 pub use rules::{ParseTopologyError, Rules, Topology};
 pub use square::{ParseSquareError, Square};
+pub use symmetry::TorusSymmetry;
