@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::str::FromStr;
 
 use crate::{Bitboard, Rules, Square};
 
@@ -34,6 +35,48 @@ pub enum Move {
     Pass,
 }
 
+impl fmt::Display for Move {
+    /// Writes the square's name (`c2`) or `pass`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Place(square) => write!(f, "{square}"),
+            Self::Pass => f.write_str("pass"),
+        }
+    }
+}
+
+/// The error from parsing a string that is neither a square nor `pass`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseMoveError {
+    input: String,
+}
+
+impl fmt::Display for ParseMoveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "invalid move {:?}: expected a1 to e5 or pass",
+            self.input
+        )
+    }
+}
+
+impl Error for ParseMoveError {}
+
+impl FromStr for Move {
+    type Err = ParseMoveError;
+
+    /// Parses `pass` or a lowercase square name such as `c2`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s == "pass" {
+            return Ok(Self::Pass);
+        }
+        s.parse().map(Self::Place).map_err(|_| ParseMoveError {
+            input: s.to_owned(),
+        })
+    }
+}
+
 /// The result of a finished game, after komi.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Outcome {
@@ -49,10 +92,7 @@ pub struct IllegalMove(pub Move);
 
 impl fmt::Display for IllegalMove {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            Move::Place(square) => write!(f, "illegal move: {square}"),
-            Move::Pass => f.write_str("illegal move: pass"),
-        }
+        write!(f, "illegal move: {}", self.0)
     }
 }
 
@@ -198,6 +238,60 @@ impl Position {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn move_text_round_trips_for_every_square_and_pass() {
+        let moves = Square::all().map(Move::Place).chain([Move::Pass]);
+        for mv in moves {
+            assert_eq!(mv.to_string().parse(), Ok(mv));
+        }
+        assert_eq!(Move::Pass.to_string(), "pass");
+        assert_eq!(place("c2").to_string(), "c2");
+    }
+
+    fn is_rejected(text: &str) -> bool {
+        text.parse::<Move>().is_err()
+    }
+
+    #[test]
+    fn move_parsing_rejects_uppercase() {
+        assert!(is_rejected("A1"));
+        assert!(is_rejected("Pass"));
+        assert!(is_rejected("PASS"));
+    }
+
+    #[test]
+    fn move_parsing_rejects_squares_off_the_board() {
+        assert!(is_rejected("f1"));
+        assert!(is_rejected("a6"));
+        assert!(is_rejected("a0"));
+    }
+
+    #[test]
+    fn move_parsing_rejects_a_misspelled_pass() {
+        assert!(is_rejected("pas"));
+        assert!(is_rejected("passs"));
+    }
+
+    #[test]
+    fn move_parsing_rejects_surrounding_whitespace() {
+        assert!(is_rejected("pass "));
+        assert!(is_rejected(" a1"));
+    }
+
+    #[test]
+    fn move_parsing_rejects_the_empty_string() {
+        assert!(is_rejected(""));
+    }
+
+    #[test]
+    fn a_move_parse_error_names_the_input() {
+        let err = "f1".parse::<Move>().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid move \"f1\": expected a1 to e5 or pass"
+        );
+    }
 
     fn place(name: &str) -> Move {
         Move::Place(name.parse().unwrap())
