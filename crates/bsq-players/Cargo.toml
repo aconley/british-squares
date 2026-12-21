@@ -1,0 +1,18 @@
+[package]
+name = "bsq-players"
+description = "Game records and players for British Squares"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bsq-core = { path = "../bsq-core" }
+rand = "0.10"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true
