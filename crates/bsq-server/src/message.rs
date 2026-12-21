@@ -25,7 +25,7 @@
 //!
 //! ```json
 //! {"type":"welcome","engines":["greedy","random"],
-//!  "variants":[{"topology":"plane","default_komi":2},{"topology":"torus","default_komi":0}]}
+//!  "variants":[{"topology":"plane","default_komi":2},{"topology":"torus","default_komi":2}]}
 //! ```
 //!
 //! The default variant is first.

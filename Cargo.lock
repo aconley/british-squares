@@ -183,6 +183,7 @@ name = "bsq-oracle"
 version = "0.1.0"
 dependencies = [
  "bsq-core",
+ "clap",
  "proptest",
 ]
 

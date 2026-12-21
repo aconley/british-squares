@@ -40,6 +40,7 @@ const WELCOME: Welcome = {
   engines: ["greedy", "random"],
   variants: [
     { topology: "plane", default_komi: 2 },
+    // Not the real default, so that tests can tell the two variants apart.
     { topology: "torus", default_komi: 0 },
   ],
 };

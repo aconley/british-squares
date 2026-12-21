@@ -87,11 +87,11 @@ impl Rules {
         komi: 2,
     };
 
-    /// The torus variant: edges joined and any opening move. The komi of 0 is
-    /// provisional until the exact solver finds the fair value.
+    /// The torus variant: edges joined and any opening move. The komi of 2
+    /// makes perfect play a draw here too.
     pub const BRITISH_DONUTS: Self = Self {
         topology: Topology::Torus,
-        komi: 0,
+        komi: 2,
     };
 
     /// Whether the first move of the game may not take the center square.

@@ -14,6 +14,9 @@ use bsq_core::{Position, Side, Square};
 pub(crate) struct PositionKey(u64);
 
 impl PositionKey {
+    /// Number of bits in a key.
+    pub(crate) const BITS: usize = 2 * Square::COUNT + 1;
+
     #[inline]
     pub(crate) fn new(position: &Position) -> Self {
         let canonical = position.canonical();
@@ -21,6 +24,16 @@ impl PositionKey {
         let second = u64::from(canonical.pieces(Side::Second).bits());
         let to_move = canonical.to_move() as u64;
         Self(((to_move << Square::COUNT | first) << Square::COUNT) | second)
+    }
+
+    /// The 51 bits of the key.
+    pub(crate) const fn bits(self) -> u64 {
+        self.0
+    }
+
+    /// The key with these bits. Bits past the 51st are ignored.
+    pub(crate) const fn from_bits(bits: u64) -> Self {
+        Self(bits & ((1 << Self::BITS) - 1))
     }
 }
 
@@ -46,6 +59,12 @@ impl<V: Copy + Default> PositionMap<V> {
         Self::with_slots(1 << 10)
     }
 
+    /// An empty map that can take `len` positions without growing.
+    pub(crate) fn with_capacity(len: usize) -> Self {
+        // Growth starts at three quarters full, see `insert`.
+        Self::with_slots((len / 3 * 4 + 4).next_power_of_two())
+    }
+
     /// An empty map with `slots` slots, a power of two.
     fn with_slots(slots: usize) -> Self {
         Self {
@@ -58,6 +77,14 @@ impl<V: Copy + Default> PositionMap<V> {
     /// Number of positions in the map.
     pub(crate) fn len(&self) -> usize {
         self.len
+    }
+
+    /// Every position in the map and its value, in no particular order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (PositionKey, V)> {
+        let slots = self.keys.iter().zip(&self.values);
+        slots
+            .filter(|&(&key, _)| key != FREE)
+            .map(|(&key, &value)| (PositionKey(key), value))
     }
 
     #[inline]

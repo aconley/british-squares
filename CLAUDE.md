@@ -96,6 +96,7 @@ text. Use the GitHub username `aconley` and the noreply address
   through it.
 - Name types by what they are for (`PlaneSymmetry`, `TorusSymmetry`), not by
   mechanism or by number.
+- Avoid generic type names: say what the thing is (`RulesPreset`, not `Variant`).
 - `while` loops in const contexts get a one-line comment that `for` is not
   allowed there.
 - Prefer a property-test framework (`proptest`) over hand-rolled sample sets.

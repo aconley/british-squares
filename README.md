@@ -14,3 +14,14 @@ cargo run --release -p bsq-server
 Then open <http://localhost:8080>. To play against another program that speaks the engine protocol, offer it to the page with `cargo run --release -p bsq-server -- --engine "NAME=cmd:<command line>"`; `--help` lists the other options.
 
 While working on the page, leave the server running and use `npm run dev` in `ui/`, which reloads as you edit.
+
+## Look up perfect play
+
+`bsq-oracle` solves either variant completely. The first player wins both by 2, which is why the second player gets a komi of 2.
+
+```sh
+cargo run --release -p bsq-oracle -- solve --rules donuts --out target/donuts.table
+cargo run --release -p bsq-oracle -- query --table target/donuts.table a1 b2
+```
+
+`query` shows the position after the given moves, its result under perfect play, and the result of each move from there.

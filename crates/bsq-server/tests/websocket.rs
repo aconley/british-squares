@@ -207,7 +207,7 @@ fn welcome_lists_the_engines_and_variants() {
             "engines": ["greedy", "random", "fixed"],
             "variants": [
                 {"topology": "plane", "default_komi": 2},
-                {"topology": "torus", "default_komi": 0},
+                {"topology": "torus", "default_komi": 2},
             ],
         })
     );

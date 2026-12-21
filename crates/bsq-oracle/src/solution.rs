@@ -13,8 +13,8 @@ use crate::position_map::{PositionKey, PositionMap};
 /// off every final score, so the best moves are the same at any komi and one
 /// solution serves them all.
 pub struct Solution {
-    topology: Topology,
-    margins: PositionMap<i8>,
+    pub(crate) topology: Topology,
+    pub(crate) margins: PositionMap<i8>,
 }
 
 impl Solution {
@@ -24,6 +24,11 @@ impl Solution {
         let mut margins = PositionMap::new();
         solve(&Position::new(Rules { topology, komi: 0 }), &mut margins);
         Self { topology, margins }
+    }
+
+    /// The board of the variant this solves.
+    pub fn topology(&self) -> Topology {
+        self.topology
     }
 
     /// The margin from `position` under perfect play, or `None` if
@@ -40,7 +45,7 @@ impl Solution {
 
 /// Finds the margin of `position` and of every position that can follow it, and
 /// adds them to `margins`.
-fn solve(position: &Position, margins: &mut PositionMap<i8>) -> i8 {
+pub(crate) fn solve(position: &Position, margins: &mut PositionMap<i8>) -> i8 {
     let better = |side, a: i8, b: i8| match side {
         Side::First => a.max(b),
         Side::Second => a.min(b),

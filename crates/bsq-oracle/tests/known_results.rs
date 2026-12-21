@@ -4,7 +4,9 @@
 //! without optimization, so run these with
 //! `cargo test --release -p bsq-oracle -- --include-ignored`.
 
-use bsq_core::{Position, Rules, Topology};
+use std::sync::LazyLock;
+
+use bsq_core::{Move, Position, Rules, Square, Topology};
 use bsq_oracle::{GameCounts, Solution, count_games};
 
 #[test]
@@ -20,12 +22,35 @@ fn squares_counts_match_the_published_solution() {
     );
 }
 
+static SQUARES: LazyLock<Solution> = LazyLock::new(|| Solution::compute(Topology::Plane));
+
 #[test]
 #[ignore = "visits 8.7 million positions; run with `cargo test --release -p bsq-oracle -- --include-ignored`"]
 fn the_first_player_wins_squares_by_two() {
     let start = Position::new(Rules::BRITISH_SQUARES);
-    let solution = Solution::compute(Topology::Plane);
-    assert_eq!(solution.margin_before_komi(&start), Some(2));
+    assert_eq!(SQUARES.margin_before_komi(&start), Some(2));
+}
+
+#[test]
+#[ignore = "visits 8.7 million positions; run with `cargo test --release -p bsq-oracle -- --include-ignored`"]
+fn squares_opening_margins_match_the_published_solution() {
+    // Drawn with row 5 at the top; the center may not be opened.
+    let published = [
+        [Some(1), Some(1), Some(1), Some(1), Some(1)],
+        [Some(1), Some(2), Some(0), Some(2), Some(1)],
+        [Some(1), Some(0), None, Some(0), Some(1)],
+        [Some(1), Some(2), Some(0), Some(2), Some(1)],
+        [Some(1), Some(1), Some(1), Some(1), Some(1)],
+    ];
+    for square in Square::all() {
+        let mut position = Position::new(Rules::BRITISH_SQUARES);
+        let margin = match position.play(Move::Place(square)) {
+            Ok(()) => SQUARES.margin_before_komi(&position),
+            Err(_) => None,
+        };
+        let row = Square::SIDE - 1 - square.row();
+        assert_eq!(margin, published[row][square.col()], "{square}");
+    }
 }
 
 /// Nobody has published these. The number of games and the margin below were

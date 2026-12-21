@@ -53,7 +53,7 @@ impl GameOptions {
 enum RulesPreset {
     /// British Squares: a plane board, komi 2.
     Squares,
-    /// British Donuts: a torus board, komi 0.
+    /// British Donuts: a torus board, komi 2.
     Donuts,
 }
 
