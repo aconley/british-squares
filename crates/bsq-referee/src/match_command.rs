@@ -141,7 +141,9 @@ mod tests {
             "random",
         ];
         let cli = Cli::try_parse_from(base.iter().chain(options)).unwrap();
-        let Command::Match(args) = cli.command;
+        let Command::Match(args) = cli.command else {
+            panic!("not parsed as `match`");
+        };
         args
     }
 

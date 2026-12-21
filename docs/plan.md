@@ -52,7 +52,7 @@ Crate names carry a `bsq-` prefix (`core` is `bsq-core`, and so on).
 
 ## Engine protocol
 
-Every player, human or engine, sits behind the same line-based text protocol, modelled on GTP (Go) and UCI (chess). A program speaks it over stdin/stdout, and the UI uses it over a WebSocket. Inside Rust, a `Player` trait gives the referee one interface for in-process and external players.
+Engines speak a line-based text protocol, modelled on GTP (Go) and UCI (chess), over stdin/stdout, and the UI uses it over a WebSocket. Inside Rust, every player (built in, an engine subprocess, or the human at the terminal) implements the `Player` trait, whose methods can fail or resign, so the referee drives them all the same way.
 
 Squares are named `a1` to `e5` (columns a to e, rows 1 to 5), plus `pass`.
 

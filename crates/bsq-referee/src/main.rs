@@ -1,15 +1,19 @@
-//! `bsq-referee`: runs British Squares matches. Subcommands: `match`.
+//! `bsq-referee`: runs British Squares matches, or a game against you at the
+//! terminal. Subcommands: `match`, `play`.
 
 mod cli;
+mod human;
 mod match_command;
+mod play_command;
 
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
 use crate::match_command::MatchArgs;
+use crate::play_command::PlayArgs;
 
-/// Runs British Squares matches.
+/// Runs British Squares matches, or a game against you at the terminal
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -32,11 +36,26 @@ enum Command {
     /// and the exit status is 1. A resignation is an ordinary loss.
     #[command(verbatim_doc_comment)]
     Match(MatchArgs),
+
+    /// Play a game at the terminal against a player
+    ///
+    /// Plays one game against a player SPEC: `random`, `greedy` (either may take
+    /// a seed, as in `random:7`) or `cmd:<command line>` for an engine
+    /// subprocess. Enter moves like `c3`; `help` lists the commands, and `quit`
+    /// or `resign` gives up the game. You pass automatically when you have no
+    /// placement. X moves first.
+    #[command(
+        verbatim_doc_comment,
+        after_help = "--movetime and --depth limit the opponent only. It gets 1000 ms per move \
+                      unless either of them is given."
+    )]
+    Play(PlayArgs),
 }
 
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Match(args) => match_command::run(args),
+        Command::Play(args) => play_command::run(args),
     };
     match result {
         Ok(code) => code,
