@@ -11,6 +11,7 @@ publish.workspace = true
 bsq-core = { path = "../bsq-core" }
 bsq-players = { path = "../bsq-players" }
 bsq-protocol = { path = "../bsq-protocol" }
+clap = { version = "4.6", features = ["derive", "wrap_help"] }
 
 [lints]
 workspace = true
