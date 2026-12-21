@@ -1,0 +1,19 @@
+[package]
+name = "bsq-referee"
+description = "Runs and logs British Squares matches between in-process and subprocess players"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bsq-core = { path = "../bsq-core" }
+bsq-players = { path = "../bsq-players" }
+bsq-protocol = { path = "../bsq-protocol" }
+clap = { version = "4.6", features = ["derive", "wrap_help"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

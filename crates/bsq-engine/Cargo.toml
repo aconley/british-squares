@@ -13,5 +13,8 @@ bsq-players = { path = "../bsq-players" }
 bsq-protocol = { path = "../bsq-protocol" }
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
 
+[dev-dependencies]
+bsq-referee = { path = "../bsq-referee" }
+
 [lints]
 workspace = true
