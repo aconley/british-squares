@@ -1,0 +1,176 @@
+import type { GameState, Side, Square } from "./messages";
+import { sideName } from "./names";
+
+const SIZE = 5;
+/** The width of a square in SVG units. */
+const CELL = 100;
+
+/** One square as drawn; on the torus some squares are drawn twice. */
+interface Cell {
+  square: Square;
+  /** Where to draw it: columns from the left and rows from the bottom, from 0. */
+  col: number;
+  row: number;
+  /** Whether this is a second copy, beyond the edge where the board wraps. */
+  isCopy: boolean;
+}
+
+function squareName(col: number, row: number): Square {
+  return `${"abcde"[col]}${row + 1}`;
+}
+
+function boardCells(): Cell[] {
+  const cells: Cell[] = [];
+  for (let row = 0; row < SIZE; row++) {
+    for (let col = 0; col < SIZE; col++) {
+      cells.push({ square: squareName(col, row), col, row, isCopy: false });
+    }
+  }
+  return cells;
+}
+
+/**
+ * The copies around the edge of the torus: each edge square again beyond the
+ * opposite edge, next to the squares it touches there.
+ */
+function copiedCells(): Cell[] {
+  const last = SIZE - 1;
+  const cells: Cell[] = [];
+  for (let i = 0; i < SIZE; i++) {
+    cells.push(
+      { square: squareName(last, i), col: -1, row: i, isCopy: true },
+      { square: squareName(0, i), col: SIZE, row: i, isCopy: true },
+      { square: squareName(i, last), col: i, row: -1, isCopy: true },
+      { square: squareName(i, 0), col: i, row: SIZE, isCopy: true },
+    );
+  }
+  return cells;
+}
+
+const PLANE_CELLS = boardCells();
+const TORUS_CELLS = [...copiedCells(), ...PLANE_CELLS];
+
+/**
+ * The board, with row 5 at the top. Calls `onPlay` with a legal square; without
+ * `onPlay` it only shows the game.
+ */
+export function Board({
+  game,
+  onPlay,
+}: {
+  game: GameState;
+  onPlay: ((square: Square) => void) | undefined;
+}) {
+  const isTorus = game.topology === "torus";
+  const cells = isTorus ? TORUS_CELLS : PLANE_CELLS;
+  // The torus needs room for the copies on every side.
+  const margin = isTorus ? CELL : 0;
+  const width = SIZE * CELL + 2 * margin;
+  const lastMove = game.moves.findLast((move) => move !== "pass");
+  const legal = new Set(game.legal);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset cannot hold SVG shapes
+    <svg
+      className="board"
+      viewBox={`${-margin} ${-margin} ${width} ${width}`}
+      role="group"
+      aria-label="Board"
+    >
+      {cells.map((cell) => (
+        <BoardSquare
+          key={`${cell.col},${cell.row}`}
+          cell={cell}
+          piece={pieceOn(game, cell.square)}
+          isLastMove={cell.square === lastMove}
+          isBlocked={game.status.kind === "human_turn" && !legal.has(cell.square)}
+          onPlay={
+            onPlay && legal.has(cell.square) && !cell.isCopy
+              ? () => onPlay(cell.square)
+              : undefined
+          }
+        />
+      ))}
+    </svg>
+  );
+}
+
+function pieceOn(game: GameState, square: Square): Side | null {
+  if (game.pieces.first.includes(square)) return "first";
+  if (game.pieces.second.includes(square)) return "second";
+  return null;
+}
+
+function BoardSquare({
+  cell,
+  piece,
+  isLastMove,
+  isBlocked,
+  onPlay,
+}: {
+  cell: Cell;
+  piece: Side | null;
+  isLastMove: boolean;
+  /** Whether the human to move may not place here. */
+  isBlocked: boolean;
+  /** Places a piece here, or undefined if that is not possible now. */
+  onPlay: (() => void) | undefined;
+}) {
+  const classes = ["square"];
+  if (cell.isCopy) classes.push("copy");
+  if (isLastMove) classes.push("last-move");
+  if (isBlocked && !piece) classes.push("blocked");
+  const contents = (
+    <>
+      <rect x={2} y={2} width={CELL - 4} height={CELL - 4} rx={8} />
+      <text x={10} y={25}>
+        {cell.square}
+      </text>
+      {piece && <Piece side={piece} />}
+    </>
+  );
+  const transform = `translate(${cell.col * CELL} ${(SIZE - 1 - cell.row) * CELL})`;
+  if (!onPlay) {
+    const contentsName = piece ? sideName(piece) : "empty";
+    const label = `${cell.square}: ${contentsName}${isLastMove ? ", last move" : ""}`;
+    return (
+      // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: <g> is not interactive
+      <g
+        className={classes.join(" ")}
+        transform={transform}
+        role="img"
+        aria-label={label}
+        // Keeps the keyboard focus on a square that has just been played.
+        tabIndex={cell.isCopy ? undefined : -1}
+        aria-hidden={cell.isCopy}
+      >
+        {contents}
+      </g>
+    );
+  }
+  classes.push("playable");
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: SVG has no button element
+    <g
+      className={classes.join(" ")}
+      transform={transform}
+      role="button"
+      tabIndex={0}
+      aria-label={`Play ${cell.square}`}
+      onClick={onPlay}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        onPlay();
+      }}
+    >
+      {contents}
+    </g>
+  );
+}
+
+function Piece({ side }: { side: Side }) {
+  if (side === "first") {
+    return <path className="piece first" d="M32 34 L68 70 M68 34 L32 70" />;
+  }
+  return <circle className="piece second" cx={50} cy={52} r={20} />;
+}

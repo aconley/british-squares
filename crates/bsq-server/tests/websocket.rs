@@ -1,6 +1,6 @@
 //! Plays games against the `bsq-server` binary over a real WebSocket.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 #[cfg(unix)]
 use std::path::PathBuf;
@@ -401,6 +401,28 @@ fn each_connection_has_its_own_game() {
     two.new_game("plane", human(), human());
     one.play("a1");
     assert_eq!(two.play("e5")["moves"], json!(["e5"]));
+}
+
+#[test]
+fn the_page_is_served_from_the_ui_directory() {
+    let directory = std::env::temp_dir().join(format!("bsq-server-ui-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("index.html"), "<title>A page</title>").unwrap();
+    let server = Server::start(&["--ui", directory.to_str().unwrap()]);
+
+    let mut stream = TcpStream::connect(&server.address).unwrap();
+    write!(
+        stream,
+        "GET / HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+        server.address
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("content-type: text/html"), "{response}");
+    assert!(response.ends_with("<title>A page</title>"), "{response}");
+    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[test]

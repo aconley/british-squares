@@ -28,6 +28,8 @@
 //!  "variants":[{"topology":"plane","default_komi":2},{"topology":"torus","default_komi":0}]}
 //! ```
 //!
+//! The default variant is first.
+//!
 //! `state` follows every change to the game:
 //!
 //! ```json

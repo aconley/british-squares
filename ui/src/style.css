@@ -1,0 +1,131 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f6f5f1, #1c1d20);
+  --text: light-dark(#26272b, #e8e7e3);
+  --muted: light-dark(#6b6a65, #a09f99);
+  --square: light-dark(#ffffff, #33353b);
+  --square-hover: light-dark(#dcebdc, #3f5643);
+  --blocked: light-dark(#e3e0d8, #25262a);
+  --line: light-dark(#c9c6bc, #50525a);
+  --first: light-dark(#1f5fa8, #7db4f0);
+  --second: light-dark(#b8451f, #f09a72);
+  --last-move: light-dark(#c79a1b, #e0b94a);
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1rem;
+  text-align: center;
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--square);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+button:hover:enabled {
+  background: var(--square-hover);
+}
+
+.status {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.score {
+  color: var(--muted);
+}
+
+/* Leaves room for the text around the board, so that nothing needs scrolling
+   unless the window is very short. */
+.board {
+  display: block;
+  width: min(100%, max(20rem, 100vh - 16rem));
+  margin: 0 auto;
+}
+
+.square rect {
+  fill: var(--square);
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.square text {
+  fill: var(--muted);
+  font-size: 20px;
+}
+
+.square.blocked rect {
+  fill: var(--blocked);
+}
+
+.square.last-move rect {
+  stroke: var(--last-move);
+  stroke-width: 5;
+}
+
+.square.copy {
+  opacity: 0.4;
+}
+
+.square {
+  outline: none;
+}
+
+.square:focus-visible rect {
+  stroke: var(--text);
+  stroke-width: 4;
+}
+
+.square.playable {
+  cursor: pointer;
+}
+
+.square.playable:hover rect,
+.square.playable:focus-visible rect {
+  fill: var(--square-hover);
+}
+
+.piece {
+  fill: none;
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+
+.piece.first {
+  stroke: var(--first);
+}
+
+.piece.second {
+  stroke: var(--second);
+}

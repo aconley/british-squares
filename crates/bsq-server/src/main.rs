@@ -1,8 +1,9 @@
 //! `bsq-server`: plays British Squares games with a browser.
 //!
-//! A browser opens a WebSocket at `/ws` and exchanges the JSON messages
-//! specified in [`message`]. Each connection has its own game, which ends
-//! when it closes. The server listens on this machine only.
+//! It serves the page built from `ui/`, which opens a WebSocket at `/ws` and
+//! exchanges the JSON messages specified in [`message`]. Each connection has
+//! its own game, which ends when it closes. The server listens on this machine
+//! only.
 
 mod connection;
 mod engine;
@@ -10,6 +11,7 @@ mod message;
 mod session;
 
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +21,7 @@ use axum::routing::get;
 use bsq_players::SearchLimits;
 use clap::Parser;
 use tokio::net::TcpListener;
+use tower_http::services::ServeDir;
 
 use crate::connection::Settings;
 use crate::engine::EngineOption;
@@ -30,6 +33,10 @@ struct Cli {
     /// The port to listen on; 0 picks a free one.
     #[arg(long, default_value_t = 8080)]
     port: u16,
+
+    /// The directory of the built page.
+    #[arg(long, value_name = "DIR", default_value = "ui/dist")]
+    ui: PathBuf,
 
     /// Offer another engine besides greedy and random (repeatable).
     ///
@@ -94,8 +101,16 @@ async fn run(cli: Cli) -> Result<(), String> {
             depth: None,
         },
     };
+    if !cli.ui.join("index.html").is_file() {
+        eprintln!(
+            "bsq-server: there is no page in {}, so only the WebSocket will work; \
+             build the page with `npm ci && npm run build` in ui/, or give its place with --ui",
+            cli.ui.display()
+        );
+    }
     let app = Router::new()
         .route("/ws", get(connection::connect))
+        .fallback_service(ServeDir::new(cli.ui))
         .with_state(Arc::new(settings));
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, cli.port))
         .await
