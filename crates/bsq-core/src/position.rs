@@ -244,6 +244,12 @@ mod tests {
     }
 
     #[test]
+    fn the_torus_allows_any_opening_move() {
+        let start = Position::new(Rules::BRITISH_DONUTS);
+        assert_eq!(start.legal_placements(), Bitboard::FULL);
+    }
+
+    #[test]
     fn the_center_opens_after_the_first_move() {
         let second = after(Rules::BRITISH_SQUARES, &["a1"]);
         assert!(second.is_legal(place("c3")));
