@@ -9,9 +9,14 @@ use bsq_referee::{Termination, play_game, player_from_spec};
 #[test]
 fn a_real_engine_subprocess_plays_a_legal_game() {
     let timeout = Duration::from_secs(10);
-    for rules in [Rules::BRITISH_SQUARES, Rules::BRITISH_DONUTS] {
+    // Without optimization, `perfect` takes too long over British Squares.
+    for (player, rules) in [
+        ("greedy", Rules::BRITISH_SQUARES),
+        ("greedy", Rules::BRITISH_DONUTS),
+        ("perfect", Rules::BRITISH_DONUTS),
+    ] {
         let spec = format!(
-            "cmd:{} --player greedy --seed 5",
+            "cmd:{} --player {player} --seed 5",
             env!("CARGO_BIN_EXE_bsq-engine")
         );
         let mut engine = player_from_spec(&spec, 0, timeout).unwrap();

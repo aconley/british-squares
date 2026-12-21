@@ -3,6 +3,7 @@
 use std::io::{self, BufWriter};
 use std::process::ExitCode;
 
+use bsq_oracle::PerfectPlayer;
 use bsq_players::{GreedyPlayer, Player, RandomPlayer};
 use clap::{Parser, ValueEnum};
 
@@ -26,6 +27,9 @@ enum PlayerKind {
     Random,
     /// Leaves the opponent the fewest legal placements.
     Greedy,
+    /// Never gives a point away: looks moves up in the solved game. Solves it
+    /// when a game starts, which takes about ten seconds for British Squares.
+    Perfect,
 }
 
 impl PlayerKind {
@@ -33,6 +37,7 @@ impl PlayerKind {
         match self {
             Self::Random => Box::new(RandomPlayer::new(seed)),
             Self::Greedy => Box::new(GreedyPlayer::new(seed)),
+            Self::Perfect => Box::new(PerfectPlayer::new(seed)),
         }
     }
 }

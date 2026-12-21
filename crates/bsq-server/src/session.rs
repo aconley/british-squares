@@ -75,6 +75,7 @@ impl Session {
                 name: engine.name.clone(),
                 thread: EngineThread::start(
                     engine.clone(),
+                    rules,
                     settings.limits,
                     answers_sender.clone(),
                 ),

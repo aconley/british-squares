@@ -28,6 +28,23 @@ fn series(rules: Rules, seed: u64, games: u32) -> (Vec<GameRecord>, [bsq_referee
 }
 
 #[test]
+fn perfect_never_loses_at_fair_komi() {
+    let mut perfect = player("perfect", 0);
+    let mut greedy = player("greedy", 1);
+    let limits = SearchLimits::default();
+    // The players alternate who moves first.
+    let [perfect, _] = run_series(
+        perfect.as_mut(),
+        greedy.as_mut(),
+        20,
+        Rules::BRITISH_DONUTS,
+        &limits,
+        |_| (),
+    );
+    assert_eq!((perfect.wins + perfect.draws, perfect.losses), (20, 0));
+}
+
+#[test]
 fn greedy_beats_random_and_the_tallies_add_up() {
     let games = 40;
     let (records, [greedy, random]) = series(Rules::BRITISH_SQUARES, 1, games);

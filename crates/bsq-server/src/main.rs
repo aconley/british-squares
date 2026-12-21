@@ -63,14 +63,19 @@ struct Cli {
     #[arg(long, value_name = "DIR", default_value = "ui/dist")]
     ui: PathBuf,
 
-    /// Offer another engine besides greedy and random (repeatable).
+    /// Offer another engine besides the built-in ones (repeatable).
     ///
-    /// SPEC is as in bsq-referee: `random:SEED`, `greedy:SEED` or
-    /// `cmd:<command line>` for a program that speaks the engine protocol.
+    /// SPEC is as in bsq-referee: `random:SEED`, `greedy:SEED`,
+    /// `perfect:SEED` or `cmd:<command line>` for a program that speaks the
+    /// engine protocol.
     #[arg(long = "engine", value_name = "NAME=SPEC", value_parser = parse_engine)]
     engines: Vec<EngineOption>,
 
     /// Time limit per engine move, in milliseconds.
+    ///
+    /// The first move of `perfect` can take longer: it solves the game when one
+    /// starts, which takes about ten seconds for British Squares and happens
+    /// once while the server runs.
     #[arg(long, value_name = "MS", default_value_t = 1000)]
     movetime: u64,
 
@@ -97,7 +102,7 @@ fn parse_engine(text: &str) -> Result<EngineOption, String> {
 /// cannot start, so that a mistake shows up now and not in the middle of a
 /// game.
 fn all_engines(extra: Vec<EngineOption>) -> Result<Vec<EngineOption>, String> {
-    let mut engines: Vec<_> = ["greedy", "random"]
+    let mut engines: Vec<_> = ["greedy", "random", "perfect"]
         .map(|name| EngineOption {
             name: name.to_owned(),
             spec: name.to_owned(),

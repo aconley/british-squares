@@ -1,14 +1,15 @@
 use std::time::Duration;
 
 use bsq_core::{Move, Rules};
+use bsq_oracle::PerfectPlayer;
 use bsq_players::{Game, GreedyPlayer, Player, PlayerError, RandomPlayer, SearchLimits};
 
 use crate::subprocess::SubprocessPlayer;
 
 /// Builds a player from a command-line spec:
 ///
-/// - `random` or `greedy`, optionally with a seed as in `random:7`; without
-///   one, `default_seed` is used;
+/// - `random`, `greedy` or `perfect`, optionally with a seed as in `random:7`;
+///   without one, `default_seed` is used;
 /// - `cmd:<command line>`, an engine subprocess. The line is split on
 ///   whitespace, so arguments cannot contain spaces or quotes.
 ///
@@ -17,10 +18,11 @@ use crate::subprocess::SubprocessPlayer;
 /// is needed to reproduce the game. A subprocess is named by its whole spec.
 ///
 /// `reply_timeout` applies to a subprocess only. It bounds the handshake and
-/// each command that does no searching, and a `choose` may take the move time
-/// plus `reply_timeout`; if there is no move time, `choose` is not limited at
-/// all, and a subprocess that never answers hangs the match. A subprocess
-/// that fails returns [`PlayerError::Failed`] from then on.
+/// each command that does no searching, except that getting ready for a new game
+/// gets at least a minute. A `choose` may take the move time plus
+/// `reply_timeout`; if there is no move time, `choose` is not limited at all, and
+/// a subprocess that never answers hangs the match. A subprocess that fails
+/// returns [`PlayerError::Failed`] from then on.
 pub fn player_from_spec(
     spec: &str,
     default_seed: u64,
@@ -45,9 +47,10 @@ pub fn player_from_spec(
     let player: Box<dyn Player> = match kind {
         "random" => Box::new(RandomPlayer::new(seed)),
         "greedy" => Box::new(GreedyPlayer::new(seed)),
+        "perfect" => Box::new(PerfectPlayer::new(seed)),
         _ => {
             return Err(format!(
-                "unknown player {spec:?}: expected random, greedy or cmd:<command>"
+                "unknown player {spec:?}: expected random, greedy, perfect or cmd:<command>"
             ));
         }
     };
@@ -95,6 +98,7 @@ mod tests {
             ("greedy", "greedy:1"),
             ("random:7", "random:7"),
             ("greedy:0", "greedy:0"),
+            ("perfect:3", "perfect:3"),
         ] {
             let player = player_from_spec(spec, 1, TIMEOUT).unwrap();
             assert_eq!(player.name(), name);

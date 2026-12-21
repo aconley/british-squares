@@ -15,9 +15,11 @@ use bsq_protocol::{ChooseLimits, Command, ErrorKind, PROTOCOL_VERSION, Reply};
 /// Serves the protocol until `quit` or the end of `input`, answering on
 /// `output`, which is flushed after every reply.
 ///
-/// The game starts as British Squares (plane, komi 2) and `player` is told
-/// about each new game. Blank lines are ignored without a reply, so a
-/// controller may use them as separators.
+/// The game starts as British Squares (plane, komi 2). `player` is told about
+/// each new game, but about that first one only if `choose` comes before any
+/// command that starts another, because getting ready for a game can be slow.
+/// Blank lines are ignored without a reply, so a controller may use them as
+/// separators.
 ///
 /// `choose` does not play the move it chooses: the controller sends it back
 /// as a `play` command, as in UCI. If the player resigns, `choose` answers
@@ -39,18 +41,17 @@ pub fn run<P: Player + ?Sized>(
 struct Engine<'a, P: Player + ?Sized> {
     player: &'a mut P,
     game: Game,
-    /// What the player answered when told about the current game; a failure
-    /// here is reported by the next `choose`.
-    setup: Result<(), PlayerError>,
+    /// What the player answered when told about the current game, or `None` if
+    /// it has not been told yet. The next `choose` reports a failure here.
+    setup: Option<Result<(), PlayerError>>,
 }
 
 impl<'a, P: Player + ?Sized> Engine<'a, P> {
     fn new(player: &'a mut P) -> Self {
-        let setup = player.new_game(Rules::BRITISH_SQUARES);
         Self {
             player,
             game: Game::new(Rules::BRITISH_SQUARES),
-            setup,
+            setup: None,
         }
     }
 
@@ -89,7 +90,7 @@ impl<'a, P: Player + ?Sized> Engine<'a, P> {
 
     /// Replaces the game with `game` and tells the player about it.
     fn start(&mut self, game: Game) {
-        self.setup = self.player.new_game(game.rules());
+        self.setup = Some(self.player.new_game(game.rules()));
         self.game = game;
     }
 
@@ -135,6 +136,7 @@ impl<'a, P: Player + ?Sized> Engine<'a, P> {
             Command::Choose(limits) => {
                 let choice = self
                     .setup
+                    .get_or_insert_with(|| self.player.new_game(self.game.rules()))
                     .clone()
                     .and_then(|()| self.player.choose_move(&self.game, &search_limits(limits)));
                 match choice {
@@ -401,15 +403,56 @@ mod tests {
     #[test]
     fn a_failed_new_game_is_reported_by_the_next_choose() {
         let player = MisbehavingPlayer {
-            new_game_failures: 2,
+            new_game_failures: 1,
             choice: Ok(Some(Move::Pass)),
         };
-        // The engine's first game and `rules` both fail: `rules` still
-        // answers ok, and the failure surfaces at `choose`.
+        // `rules` still answers ok, and the failure surfaces at `choose`.
         assert_eq!(
             misbehaving_session(player, "rules topology=torus komi=2\nchoose\n"),
             "ok\nerror failed no table\n"
         );
+    }
+
+    /// A player that records the rules of each new game and always resigns.
+    struct RecordingPlayer(Vec<Rules>);
+
+    impl Player for RecordingPlayer {
+        fn name(&self) -> &str {
+            "recording"
+        }
+
+        fn new_game(&mut self, rules: Rules) -> Result<(), PlayerError> {
+            self.0.push(rules);
+            Ok(())
+        }
+
+        fn choose_move(
+            &mut self,
+            _game: &Game,
+            _limits: &SearchLimits,
+        ) -> Result<Option<Move>, PlayerError> {
+            Err(PlayerError::Resigned)
+        }
+    }
+
+    /// The new games that a player is told about during `script`.
+    fn new_games(script: &str) -> Vec<Rules> {
+        let mut player = RecordingPlayer(Vec::new());
+        run(&mut player, script.as_bytes(), Vec::new()).unwrap();
+        player.0
+    }
+
+    #[test]
+    fn the_player_is_not_told_about_a_first_game_that_rules_replaces() {
+        assert_eq!(
+            new_games("protocol 1\nrules topology=torus komi=2\nchoose\n"),
+            [Rules::BRITISH_DONUTS]
+        );
+    }
+
+    #[test]
+    fn the_player_is_told_once_about_a_first_game_it_plays() {
+        assert_eq!(new_games("choose\nchoose\n"), [Rules::BRITISH_SQUARES]);
     }
 
     #[test]

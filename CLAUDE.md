@@ -97,11 +97,13 @@ text. Use the GitHub username `aconley` and the noreply address
 - Name types by what they are for (`PlaneSymmetry`, `TorusSymmetry`), not by
   mechanism or by number.
 - Avoid generic type names: say what the thing is (`RulesPreset`, not `Variant`).
+- Return a struct with named fields rather than a pair.
 - `while` loops in const contexts get a one-line comment that `for` is not
   allowed there.
 - Prefer a property-test framework (`proptest`) over hand-rolled sample sets.
-- After addressing review comments, reply on each GitHub comment with what
-  changed.
+- Leave a PR alone while the maintainer is reviewing it: no replies and no
+  pushes until they say the review is done. Then address every comment in one
+  pass, and reply on each GitHub comment with what changed.
 - GitHub comments are posted with the maintainer's token, so start each one
   with "🤖 **Claude:**" to show it is an agent's reply.
 - Test names say what is tested (`greedy_passes_when_no_placement_is_legal`),

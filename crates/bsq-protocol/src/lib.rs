@@ -35,6 +35,9 @@
 //!
 //! Before any `rules` command an engine plays British Squares: the plane with
 //! komi 2 ([`Rules::BRITISH_SQUARES`](bsq_core::Rules::BRITISH_SQUARES)).
+//! An engine may need to get ready for a variant, so send `rules` first and allow
+//! it more time than other commands.
+//!
 //! `rules` sets the variant and also starts a new empty game, so it discards
 //! the current position; `newgame` restarts under the rules already set.
 //!

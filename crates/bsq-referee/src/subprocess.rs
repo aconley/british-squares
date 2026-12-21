@@ -8,6 +8,10 @@ use bsq_core::{Move, Rules};
 use bsq_players::{Game, Player, PlayerError, SearchLimits};
 use bsq_protocol::{ChooseLimits, Command, PROTOCOL_VERSION, Reply};
 
+/// The least time an engine gets to answer `rules`, because it may first have to
+/// get ready for the variant, as the perfect player does by solving it.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// An engine running as a child process, driven over its stdin and stdout
 /// with the [protocol](bsq_protocol).
 ///
@@ -22,8 +26,9 @@ use bsq_protocol::{ChooseLimits, Command, PROTOCOL_VERSION, Reply};
 /// is reaped.
 ///
 /// `reply_timeout` bounds the handshake and every command that does no
-/// searching; `choose` is allowed the move time plus `reply_timeout`, or
-/// unlimited time if the limits give no move time.
+/// searching, except that `rules` gets at least [`SETUP_TIMEOUT`]; `choose` is
+/// allowed the move time plus `reply_timeout`, or unlimited time if the limits
+/// give no move time.
 #[derive(Debug)]
 pub(crate) struct SubprocessPlayer {
     name: String,
@@ -152,7 +157,8 @@ impl Player for SubprocessPlayer {
 
     /// Sets the rules and starts a new game, as `rules ...` does.
     fn new_game(&mut self, rules: Rules) -> Result<(), PlayerError> {
-        match self.exchange(&Command::Rules(rules), Some(self.reply_timeout))? {
+        let timeout = self.reply_timeout.max(SETUP_TIMEOUT);
+        match self.exchange(&Command::Rules(rules), Some(timeout))? {
             Reply::Ok => Ok(()),
             other => Err(self.fail(format!("`rules` was answered with `{other}`"))),
         }

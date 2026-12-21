@@ -24,7 +24,7 @@
 //! `welcome` is sent once, when the browser connects:
 //!
 //! ```json
-//! {"type":"welcome","engines":["greedy","random"],
+//! {"type":"welcome","engines":["greedy","random","perfect"],
 //!  "variants":[{"topology":"plane","default_komi":2},{"topology":"torus","default_komi":2}]}
 //! ```
 //!

@@ -204,7 +204,7 @@ fn welcome_lists_the_engines_and_variants() {
         welcome,
         json!({
             "type": "welcome",
-            "engines": ["greedy", "random", "fixed"],
+            "engines": ["greedy", "random", "perfect", "fixed"],
             "variants": [
                 {"topology": "plane", "default_komi": 2},
                 {"topology": "torus", "default_komi": 2},
@@ -327,6 +327,34 @@ fn a_move_for_an_undone_position_is_ignored() {
 
 #[cfg(unix)]
 #[test]
+fn an_engine_gets_ready_while_the_human_thinks() {
+    let ready = std::env::temp_dir().join(format!("bsq-server-ready-{}", std::process::id()));
+    let engine_script = ScriptedEngine::new("ready", "echo 'bestmove e5'");
+    // Reports that `rules` has arrived by creating the file.
+    let script = std::fs::read_to_string(&engine_script.path).unwrap();
+    let reporting = script.replace(
+        "rules=$rest;",
+        &format!("rules=$rest; : > {};", ready.display()),
+    );
+    assert_ne!(script, reporting);
+    std::fs::write(&engine_script.path, reporting).unwrap();
+    let server = engine_script.serve();
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), engine("scripted"));
+    // The human never moves.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !ready.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the engine is not set up"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::fs::remove_file(ready).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn a_move_for_an_abandoned_game_is_ignored() {
     let engine_script = ScriptedEngine::new(
         "abandoned",
@@ -402,6 +430,16 @@ fn two_engines_play_a_game_by_themselves() {
     let state = browser.wait_for_engines(state);
     assert_eq!(state["status"]["kind"], "finished");
     assert_eq!(state["can_undo"], false);
+}
+
+#[test]
+fn the_perfect_engine_plays_a_whole_game() {
+    let server = Server::start(&["--pace", "0"]);
+    let (mut browser, _) = server.connect();
+    let state = browser.new_game("torus", engine("greedy"), engine("perfect"));
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["status"]["kind"], "finished");
+    assert_ne!(state["status"]["winner"], "first", "perfect lost");
 }
 
 #[test]

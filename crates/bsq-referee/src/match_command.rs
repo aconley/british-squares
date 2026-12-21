@@ -17,14 +17,14 @@ pub struct MatchArgs {
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The first player: random[:SEED], greedy[:SEED] or cmd:<command line>"
+        help = "The first player: random[:SEED], greedy[:SEED], perfect[:SEED] or cmd:<command line>"
     )]
     first: String,
 
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The second player: random[:SEED], greedy[:SEED] or cmd:<command line>"
+        help = "The second player: random[:SEED], greedy[:SEED], perfect[:SEED] or cmd:<command line>"
     )]
     second: String,
 
@@ -36,8 +36,8 @@ pub struct MatchArgs {
     game: GameOptions,
 
     /// Slack for subprocess replies, in seconds. The handshake and quick
-    /// commands get T; `choose` gets the movetime plus T, or no limit when
-    /// there is no movetime.
+    /// commands get T; getting ready for a game gets at least a minute; `choose`
+    /// gets the movetime plus T, or no limit when there is no movetime.
     #[arg(long, value_name = "T", default_value_t = DEFAULT_TIMEOUT_SECS)]
     timeout_secs: u64,
 

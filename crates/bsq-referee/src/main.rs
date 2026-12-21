@@ -26,10 +26,11 @@ enum Command {
     /// Play a series of games between two players and log them
     ///
     /// The players alternate who moves first, and the totals are printed at the
-    /// end. A player SPEC is `random`, `greedy` (either may take a seed, as in
-    /// `random:7`) or `cmd:<command line>` for an engine subprocess; the command
-    /// line is split on whitespace, so its arguments cannot contain spaces or
-    /// quotes.
+    /// end. A player SPEC is `random`, `greedy`, `perfect` (each may take a seed,
+    /// as in `random:7`) or `cmd:<command line>` for an engine subprocess; the
+    /// command line is split on whitespace, so its arguments cannot contain spaces
+    /// or quotes. `perfect` solves the game before the first one starts, which takes
+    /// about ten seconds for British Squares.
     ///
     /// A subprocess that crashes, sends garbage or times out forfeits that game
     /// and every remaining one. If any game ends that way, a warning is printed
@@ -39,11 +40,12 @@ enum Command {
 
     /// Play a game at the terminal against a player
     ///
-    /// Plays one game against a player SPEC: `random`, `greedy` (either may take
-    /// a seed, as in `random:7`) or `cmd:<command line>` for an engine
-    /// subprocess. Enter moves like `c3`; `help` lists the commands, and `quit`
-    /// or `resign` gives up the game. You pass automatically when you have no
-    /// placement. X moves first.
+    /// Plays one game against a player SPEC: `random`, `greedy`, `perfect` (each
+    /// may take a seed, as in `random:7`) or `cmd:<command line>` for an engine
+    /// subprocess. `perfect` solves the game before it starts, which takes
+    /// about ten seconds for British Squares. Enter moves like `c3`; `help` lists
+    /// the commands, and `quit` or `resign` gives up the game. You pass
+    /// automatically when you have no placement. X moves first.
     #[command(
         verbatim_doc_comment,
         after_help = "--movetime and --depth limit the opponent only. It gets 1000 ms per move \
