@@ -1,11 +1,25 @@
 //! One game between any mix of humans and engines.
 
+use std::time::Duration;
+
 use bsq_core::{Bitboard, Move, Outcome, Rules, Side, Square};
 use bsq_players::{Game, PlayerError, SearchLimits};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::engine::{Answer, EngineOption, EngineThread};
 use crate::message::{AsString, BySide, GameSetup, GameState, PlayerChoice, Status};
+
+/// The server's settings, the same for every game.
+pub struct Settings {
+    /// The engines the browser can choose from.
+    pub engines: Vec<EngineOption>,
+    /// The limits on each engine move.
+    pub limits: SearchLimits,
+    /// The least time an engine takes over a move that does not follow a
+    /// human's, so that a person can follow the game: when two engines play
+    /// each other, or when the human can only pass.
+    pub pace: Duration,
+}
 
 /// A game in progress and the players in it.
 ///
@@ -15,6 +29,8 @@ pub struct Session {
     game: Game,
     /// The players, indexed by `Side as usize`.
     seats: [Seat; 2],
+    /// See [`Settings::pace`].
+    pace: Duration,
     /// Counts the changes to the game, so that an engine's answer to a
     /// position that has since been undone can be recognized and ignored.
     revision: u64,
@@ -34,20 +50,17 @@ enum Seat {
 }
 
 impl Session {
-    /// Starts the game described by `setup`, which may name any of `engines`.
-    /// The engines get `limits` for each move.
-    pub fn new(
-        setup: GameSetup,
-        engines: &[EngineOption],
-        limits: SearchLimits,
-    ) -> Result<Self, String> {
+    /// Starts the game described by `setup`, or fails if it names an engine
+    /// that is not in `settings`.
+    pub fn new(setup: GameSetup, settings: &Settings) -> Result<Self, String> {
         let rules = Rules {
             topology: setup.topology.0,
             komi: setup.komi,
         };
         let find = |choice| match choice {
             PlayerChoice::Human => Ok(None),
-            PlayerChoice::Engine(name) => engines
+            PlayerChoice::Engine(name) => settings
+                .engines
                 .iter()
                 .find(|engine| engine.name == name)
                 .map(Some)
@@ -60,12 +73,17 @@ impl Session {
             None => Seat::Human,
             Some(engine) => Seat::Engine {
                 name: engine.name.clone(),
-                thread: EngineThread::start(engine.clone(), limits, answers_sender.clone()),
+                thread: EngineThread::start(
+                    engine.clone(),
+                    settings.limits,
+                    answers_sender.clone(),
+                ),
             },
         });
         let mut session = Self {
             game: Game::new(rules),
             seats,
+            pace: settings.pace,
             revision: 0,
             engine_error: None,
             answers,
@@ -165,7 +183,14 @@ impl Session {
             return;
         }
         if let Seat::Engine { thread, .. } = self.seat(self.game.position().to_move()) {
-            thread.request_move(self.revision, self.game.clone());
+            let last_placement = self.game.moves().iter().rposition(|&mv| mv != Move::Pass);
+            let follows_engine = last_placement > self.last_human_choice();
+            let least_time = if follows_engine {
+                self.pace
+            } else {
+                Duration::ZERO
+            };
+            thread.request_move(self.revision, self.game.clone(), least_time);
         }
     }
 

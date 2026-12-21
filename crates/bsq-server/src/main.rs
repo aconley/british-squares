@@ -23,8 +23,8 @@ use clap::Parser;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
-use crate::connection::Settings;
 use crate::engine::EngineOption;
+use crate::session::Settings;
 
 /// Plays British Squares games with a browser, on this machine only.
 #[derive(Parser)]
@@ -48,6 +48,14 @@ struct Cli {
     /// Time limit per engine move, in milliseconds.
     #[arg(long, value_name = "MS", default_value_t = 1000)]
     movetime: u64,
+
+    /// The least time for an engine move that does not follow a human's, in
+    /// milliseconds.
+    ///
+    /// This lets you follow the game when two engines play each other, or when
+    /// you can only pass.
+    #[arg(long, value_name = "MS", default_value_t = 500)]
+    pace: u64,
 }
 
 fn parse_engine(text: &str) -> Result<EngineOption, String> {
@@ -100,6 +108,7 @@ async fn run(cli: Cli) -> Result<(), String> {
             move_time: Some(Duration::from_millis(cli.movetime)),
             depth: None,
         },
+        pace: Duration::from_millis(cli.pace),
     };
     if !cli.ui.join("index.html").is_file() {
         eprintln!(

@@ -11,4 +11,6 @@ With Rust and a current [Node.js](https://nodejs.org) (22 or 24) installed:
 cargo run --release -p bsq-server
 ```
 
-Then open <http://localhost:8080>. While working on the page, leave the server running and use `npm run dev` in `ui/`, which reloads as you edit.
+Then open <http://localhost:8080>. To play against another program that speaks the engine protocol, offer it to the page with `cargo run --release -p bsq-server -- --engine "NAME=cmd:<command line>"`; `--help` lists the other options.
+
+While working on the page, leave the server running and use `npm run dev` in `ui/`, which reloads as you edit.

@@ -20,7 +20,7 @@ body {
 }
 
 main {
-  max-width: 34rem;
+  max-width: 62rem;
   margin: 0 auto;
   padding: 1rem;
   text-align: center;
@@ -31,21 +31,58 @@ h1 {
   font-size: 1.5rem;
 }
 
-nav {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem;
+/* The game, with the moves and the setup beside it, or below on a phone. */
+.columns {
+  display: grid;
+  gap: 1.5rem;
 }
 
-button {
+@media (min-width: 48rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) 18rem;
+  }
+}
+
+aside {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+fieldset {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+button,
+input,
+select {
   padding: 0.4rem 0.8rem;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--square);
   color: inherit;
   font: inherit;
+}
+
+button,
+select {
   cursor: pointer;
+}
+
+input,
+select {
+  box-sizing: border-box;
+  width: 10.5rem;
 }
 
 button:disabled {
@@ -70,7 +107,7 @@ button:hover:enabled {
    unless the window is very short. */
 .board {
   display: block;
-  width: min(100%, max(20rem, 100vh - 16rem));
+  width: min(100%, max(20rem, 100vh - 15rem));
   margin: 0 auto;
 }
 
@@ -128,4 +165,24 @@ button:hover:enabled {
 
 .piece.second {
   stroke: var(--second);
+}
+
+.moves {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.moves :is(th, td) {
+  width: 33%;
+  padding: 0.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.moves tbody tr:nth-child(odd) {
+  background: var(--blocked);
+}
+
+.moves tbody th {
+  color: var(--muted);
+  font-weight: normal;
 }

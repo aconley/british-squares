@@ -1,47 +1,23 @@
 import { useEffect } from "react";
 import { Board } from "./Board";
-import type { GameState, Side, Variant } from "./messages";
+import { MoveList } from "./MoveList";
+import type { GameState, Side } from "./messages";
 import { sideName, VARIANT_NAMES } from "./names";
+import { defaultGame, SetupForm } from "./SetupForm";
 import { useServer } from "./useServer";
 
 export function App() {
   const { status, welcome, game, error, send, reconnect } = useServer();
+  const isOpen = status === "open";
 
   // Start a game as soon as the server is ready.
   useEffect(() => {
-    const defaultVariant = welcome?.variants[0];
-    if (defaultVariant && !game) send(newGame(defaultVariant));
+    if (welcome && !game) send(defaultGame(welcome));
   }, [welcome, game, send]);
 
   return (
     <main>
       <h1>{VARIANT_NAMES[game?.topology ?? "plane"]}</h1>
-      <nav aria-label="New game">
-        {welcome?.variants.map((variant) => (
-          <button
-            type="button"
-            key={variant.topology}
-            disabled={status !== "open"}
-            onClick={() => send(newGame(variant))}
-          >
-            New {VARIANT_NAMES[variant.topology]} game
-          </button>
-        ))}
-      </nav>
-      {game && (
-        <>
-          <p className="status" role="status">
-            {describeStatus(game)}
-          </p>
-          <Board
-            game={game}
-            onPlay={
-              status === "open" ? (square) => send({ type: "play", square }) : undefined
-            }
-          />
-          <Score game={game} />
-        </>
-      )}
       {error && <p role="alert">{error}</p>}
       {status === "connecting" && <p>Connecting…</p>}
       {status === "closed" && (
@@ -52,40 +28,75 @@ export function App() {
           </button>
         </p>
       )}
+      <div className="columns">
+        {game && (
+          <section aria-label="Game">
+            <p className="status" role="status">
+              {describeStatus(game)}
+            </p>
+            <Board
+              game={game}
+              onPlay={isOpen ? (square) => send({ type: "play", square }) : undefined}
+            />
+            <Score game={game} />
+            <button
+              type="button"
+              disabled={!isOpen || !game.can_undo}
+              onClick={() => send({ type: "undo" })}
+            >
+              Undo
+            </button>
+          </section>
+        )}
+        <aside>
+          {/* Reconnecting resets the form, since the server may offer other engines. */}
+          {welcome && <SetupForm welcome={welcome} isEnabled={isOpen} onStart={send} />}
+          {game && (
+            <section aria-label="Moves">
+              <MoveList moves={game.moves} />
+            </section>
+          )}
+        </aside>
+      </div>
     </main>
   );
 }
 
-/** A game of `variant` between two people at this browser. */
-function newGame({ topology, default_komi }: Variant) {
-  return {
-    type: "new_game",
-    topology,
-    komi: default_komi,
-    first: "human",
-    second: "human",
-  } as const;
-}
-
-function describeStatus({ status, to_move, moves, margin }: GameState): string {
-  const mover = sideName(to_move);
-  const opponent = sideName(otherSide(to_move));
+function describeStatus(game: GameState): string {
+  const { status, to_move, margin } = game;
+  const mover = describeSide(game, to_move);
+  const opponent = describeSide(game, otherSide(to_move));
   switch (status.kind) {
     case "human_turn":
-      return moves.at(-1) === "pass"
-        ? `${opponent} has no legal square and passes. ${mover} to move.`
-        : `${mover} to move.`;
+      return `${describeLastMove(game)}${mover} to move.`;
     case "engine_turn":
-      return `${mover} is thinking…`;
+      return `${describeLastMove(game)}${mover} is thinking…`;
     case "finished":
       return status.winner
-        ? `${sideName(status.winner)} wins by ${Math.abs(margin)}.`
+        ? `${describeSide(game, status.winner)} wins by ${Math.abs(margin)}.`
         : "The game is a draw.";
     case "engine_resigned":
       return `${mover} resigned. ${opponent} wins.`;
     case "engine_failed":
-      return `${mover}'s engine failed: ${status.reason}.`;
+      return `${mover} failed: ${status.reason}.`;
   }
+}
+
+/** A sentence about the move just made, or nothing if a human placed a piece. */
+function describeLastMove(game: GameState): string {
+  const move = game.moves.at(-1);
+  const side = otherSide(game.to_move);
+  if (move === "pass") {
+    return `${describeSide(game, side)} has no legal square and passes. `;
+  }
+  if (move === undefined || game.players[side] === "human") return "";
+  return `${describeSide(game, side)} played ${move}. `;
+}
+
+/** `X`, or `X (greedy)` if an engine plays that side. */
+function describeSide({ players }: GameState, side: Side): string {
+  const player = players[side];
+  return player === "human" ? sideName(side) : `${sideName(side)} (${player.engine})`;
 }
 
 function otherSide(side: Side): Side {

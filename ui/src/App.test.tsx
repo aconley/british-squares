@@ -37,7 +37,7 @@ class FakeSocket extends EventTarget {
 
 const WELCOME: Welcome = {
   type: "welcome",
-  engines: ["greedy"],
+  engines: ["greedy", "random"],
   variants: [
     { topology: "plane", default_komi: 2 },
     { topology: "torus", default_komi: 0 },
@@ -84,19 +84,102 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-test("connecting starts a game of the default variant between two humans", () => {
+test("connecting starts a game against the first engine", () => {
   render(<App />);
   lastSocket().receive(WELCOME);
   expect(lastSocket().url).toBe(`ws://${location.host}/ws`);
   expect(lastSocket().sent).toEqual([
-    { type: "new_game", topology: "plane", komi: 2, first: "human", second: "human" },
+    {
+      type: "new_game",
+      topology: "plane",
+      komi: 2,
+      first: "human",
+      second: { engine: "greedy" },
+    },
   ]);
 });
 
-test("a variant's button starts a game with its own komi", async () => {
+test("the form starts the game that was set up", async () => {
   const socket = renderGame(state());
-  await userEvent.click(screen.getByRole("button", { name: "New British Donuts game" }));
+  await userEvent.selectOptions(screen.getByLabelText("X (first)"), "random");
+  await userEvent.selectOptions(screen.getByLabelText("O (second)"), "Human");
+  await userEvent.clear(screen.getByLabelText("Komi for O"));
+  await userEvent.type(screen.getByLabelText("Komi for O"), "-3");
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  expect(socket.sent.at(-1)).toEqual({
+    type: "new_game",
+    topology: "plane",
+    komi: -3,
+    first: { engine: "random" },
+    second: "human",
+  });
+});
+
+test("choosing a variant sets its usual komi", async () => {
+  const socket = renderGame(state());
+  await userEvent.selectOptions(screen.getByLabelText("Variant"), "British Donuts");
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
   expect(socket.sent.at(-1)).toMatchObject({ topology: "torus", komi: 0 });
+});
+
+test.each(["", "1.5", "26"])("a komi of %j does not start a game", async (komi) => {
+  const socket = renderGame(state());
+  const sentBefore = socket.sent.length;
+  await userEvent.clear(screen.getByLabelText("Komi for O"));
+  if (komi) await userEvent.type(screen.getByLabelText("Komi for O"), komi);
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  expect(socket.sent).toHaveLength(sentBefore);
+});
+
+test("moves are listed by turn, passes included", () => {
+  renderGame(state({ moves: ["a1", "c3", "e5", "pass", "e4"] }));
+  const rows = within(screen.getByRole("table")).getAllByRole("row");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "TurnXO",
+    "1a1c3",
+    "2e5pass",
+    "3e4",
+  ]);
+});
+
+test("undo is sent to the server", async () => {
+  const socket = renderGame(state());
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(socket.sent.at(-1)).toEqual({ type: "undo" });
+});
+
+test("undo is disabled when there is nothing to undo", () => {
+  renderGame(state({ moves: [], can_undo: false }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo" }).disabled).toBe(
+    true,
+  );
+});
+
+test("an engine whose name has odd spacing can be chosen", async () => {
+  render(<App />);
+  lastSocket().receive({ ...WELCOME, engines: ["my  engine"] });
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  expect(lastSocket().sent.at(-1)).toMatchObject({ second: { engine: "my  engine" } });
+  await userEvent.selectOptions(screen.getByLabelText("X (first)"), "my  engine");
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  expect(lastSocket().sent.at(-1)).toMatchObject({ first: { engine: "my  engine" } });
+});
+
+test.each<[string, Partial<GameState>]>([
+  ["O (greedy) played c3. X to move.", {}],
+  [
+    "O (greedy) is thinking…",
+    { moves: ["a1"], to_move: "second", status: { kind: "engine_turn" } },
+  ],
+  [
+    "X has no legal square and passes. O (greedy) is thinking…",
+    { moves: ["a1", "c3", "pass"], to_move: "second", status: { kind: "engine_turn" } },
+  ],
+])("against an engine the status line says: %s", (text, changes) => {
+  renderGame(
+    state({ players: { first: "human", second: { engine: "greedy" } }, ...changes }),
+  );
+  expect(screen.getByRole("status").textContent).toBe(text);
 });
 
 test("clicking a legal square plays it", async () => {
@@ -178,7 +261,7 @@ test.each<[string, Partial<GameState>]>([
   ["The game is a draw.", { margin: 0, status: { kind: "finished", winner: null } }],
   ["O resigned. X wins.", { to_move: "second", status: { kind: "engine_resigned" } }],
   [
-    "O's engine failed: it crashed.",
+    "O failed: it crashed.",
     { to_move: "second", status: { kind: "engine_failed", reason: "it crashed" } },
   ],
 ])("the status line says: %s", (text, changes) => {
@@ -206,8 +289,12 @@ test("an error is shown until the next state", () => {
 test("nothing can be played after losing the server", () => {
   renderGame(state()).drop();
   expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
-  const newGame = screen.getByRole<HTMLButtonElement>("button", { name: /Donuts/ });
-  expect(newGame.disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo" }).disabled).toBe(
+    true,
+  );
+  expect(
+    screen.getByRole<HTMLFieldSetElement>("group", { name: "New game" }).disabled,
+  ).toBe(true);
 });
 
 test("a connection that has been replaced is closed and ignored", () => {

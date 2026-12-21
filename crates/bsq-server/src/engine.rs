@@ -4,7 +4,7 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bsq_core::Move;
 use bsq_players::{Game, Player, PlayerError, SearchLimits};
@@ -37,6 +37,7 @@ impl EngineOption {
 struct Request {
     revision: u64,
     game: Game,
+    least_time: Duration,
 }
 
 /// An engine's answer to [`EngineThread::request_move`].
@@ -48,7 +49,7 @@ pub struct Answer {
 }
 
 /// One engine playing one game on its own thread. Dropping this ends the
-/// thread, and the engine with it, once the move in progress is done.
+/// thread, and the engine with it, once the move in progress is answered.
 pub struct EngineThread {
     requests: mpsc::Sender<Request>,
 }
@@ -69,7 +70,9 @@ impl EngineThread {
                 while let Ok(newer) = incoming.try_recv() {
                     request = newer;
                 }
+                let start = Instant::now();
                 let choice = choose_move(&mut player, || engine.build(), &request.game, &limits);
+                thread::sleep(request.least_time.saturating_sub(start.elapsed()));
                 let revision = request.revision;
                 if answers.send(Answer { revision, choice }).is_err() {
                     return;
@@ -80,10 +83,15 @@ impl EngineThread {
     }
 
     /// Asks for a move in `game`. The [`Answer`] arrives on the channel given
-    /// to [`start`](Self::start), marked with `revision`. A search already in
-    /// progress is not interrupted, so the engine turns to this one after it.
-    pub fn request_move(&self, revision: u64, game: Game) {
-        let request = Request { revision, game };
+    /// to [`start`](Self::start), marked with `revision`, after
+    /// `least_time` or more. A search already in progress is not interrupted,
+    /// so the engine turns to this one after it.
+    pub fn request_move(&self, revision: u64, game: Game, least_time: Duration) {
+        let request = Request {
+            revision,
+            game,
+            least_time,
+        };
         self.requests
             .send(request)
             .expect("the thread runs until `self` is dropped");

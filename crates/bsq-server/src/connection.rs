@@ -8,19 +8,9 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use bsq_core::Rules;
-use bsq_players::SearchLimits;
 
-use crate::engine::EngineOption;
 use crate::message::{AsString, ClientMessage, GameState, ServerMessage, Variant};
-use crate::session::Session;
-
-/// What every connection shares.
-pub struct Settings {
-    /// The engines the browser can choose from.
-    pub engines: Vec<EngineOption>,
-    /// The limits on each engine move.
-    pub limits: SearchLimits,
-}
+use crate::session::{Session, Settings};
 
 /// Opens a WebSocket for the page that this server serves.
 ///
@@ -101,7 +91,7 @@ fn handle<'a>(
     const NO_GAME: &str = "no game has been started";
     match message {
         ClientMessage::NewGame(setup) => {
-            let new = Session::new(setup, &settings.engines, settings.limits)?;
+            let new = Session::new(setup, settings)?;
             Ok(session.insert(new))
         }
         ClientMessage::Play { square } => {

@@ -16,9 +16,20 @@ export type Move = string;
 
 export type Player = "human" | { engine: string };
 
+export interface NewGame {
+  type: "new_game";
+  topology: Topology;
+  /** Points given to the second player: a whole number. */
+  komi: number;
+  first: Player;
+  second: Player;
+}
+
 export type ClientMessage =
-  | { type: "new_game"; topology: Topology; komi: number; first: Player; second: Player }
-  | { type: "play"; square: Square };
+  | NewGame
+  | { type: "play"; square: Square }
+  /** Goes back to the last time a human chose a square. */
+  | { type: "undo" };
 
 /** What the server offers; sent once, on connecting. */
 export interface Welcome {

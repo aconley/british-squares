@@ -5,7 +5,7 @@ use std::net::TcpStream;
 #[cfg(unix)]
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tungstenite::client::IntoClientRequest;
@@ -214,7 +214,7 @@ fn a_torus_game_allows_the_center_and_wraps_around() {
 
 #[test]
 fn a_human_can_finish_a_game_against_greedy_on_either_side() {
-    let server = Server::start(&[]);
+    let server = Server::start(&["--pace", "0"]);
     let (mut browser, _) = server.connect();
     for (first, second) in [(human(), engine("greedy")), (engine("greedy"), human())] {
         let state = browser.new_game("plane", first, second);
@@ -356,12 +356,50 @@ fn an_engine_that_dies_is_restarted_after_an_undo() {
 
 #[test]
 fn two_engines_play_a_game_by_themselves() {
-    let server = Server::start(&[]);
+    let server = Server::start(&["--pace", "0"]);
     let (mut browser, _) = server.connect();
     let state = browser.new_game("torus", engine("greedy"), engine("random"));
     let state = browser.wait_for_engines(state);
     assert_eq!(state["status"]["kind"], "finished");
     assert_eq!(state["can_undo"], false);
+}
+
+#[test]
+fn a_game_between_engines_is_slowed_to_the_pace() {
+    let server = Server::start(&["--pace", "200"]);
+    let (mut browser, _) = server.connect();
+    let start = Instant::now();
+    browser.new_game("plane", engine("greedy"), engine("random"));
+    for moves in 1..=4 {
+        assert_eq!(browser.receive()["moves"].as_array().unwrap().len(), moves);
+    }
+    assert!(start.elapsed() >= Duration::from_millis(600));
+}
+
+#[test]
+fn an_engine_is_paced_only_when_it_does_not_follow_a_human() {
+    let server = Server::start(&["--pace", "300", "--engine", "fixed=greedy:0"]);
+    let (mut browser, _) = server.connect();
+    let mut state = browser.new_game("plane", human(), engine("fixed"));
+    let mut paced_moves = 0;
+    while state["status"]["kind"] != "finished" {
+        let follows_human = state["status"]["kind"] == "human_turn";
+        let start = Instant::now();
+        if follows_human {
+            state = browser.play(state["legal"][0].as_str().unwrap());
+        }
+        if state["status"]["kind"] == "engine_turn" {
+            state = browser.receive();
+        }
+        if follows_human {
+            assert!(start.elapsed() < Duration::from_millis(300), "{state}");
+        } else {
+            // A little less, because the wait began before `start`.
+            assert!(start.elapsed() > Duration::from_millis(200), "{state}");
+            paced_moves += 1;
+        }
+    }
+    assert!(paced_moves > 0, "the human never had to pass: {state}");
 }
 
 #[test]
