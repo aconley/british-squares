@@ -59,6 +59,7 @@ struct Step {
 const fn neighbor_table() -> [Bitboard; Square::COUNT] {
     let mut table = [Bitboard::EMPTY; Square::COUNT];
     let mut index = 0;
+    // `while`, not `for`, throughout: `for` loops are not allowed in `const fn`.
     while index < Square::COUNT {
         let square = Square::from_index(index).unwrap();
         let (col, row) = (square.col(), square.row());

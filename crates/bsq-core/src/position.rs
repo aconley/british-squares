@@ -176,6 +176,17 @@ impl Position {
         })
     }
 
+    /// This position with every set of squares replaced by its image. `image`
+    /// must be a symmetry of the board.
+    #[inline]
+    pub(crate) fn map_boards(&self, image: impl Fn(Bitboard) -> Bitboard) -> Self {
+        Self {
+            pieces: self.pieces.map(&image),
+            blocked: self.blocked.map(&image),
+            ..*self
+        }
+    }
+
     /// The empty squares not next to `side`'s opponent.
     #[inline]
     fn open_squares(&self, side: Side) -> Bitboard {

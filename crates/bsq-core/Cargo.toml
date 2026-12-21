@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 
 [dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
 rand = "0.10"
+rustc-hash = "2.1.5"
 
 [lints]
 workspace = true
