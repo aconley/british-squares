@@ -32,7 +32,7 @@ The config is `Rules { topology: Plane | Torus, komi: i8 }`. The center rule fol
 
 One Cargo workspace holds the rules core, the players and the tools. Every player talks to the outside through the same protocol, and the UI and the trainer live outside Rust.
 
-Dependency sketch: web UI -> server (WebSocket) -> engine (protocol) <- referee (protocol); engine uses search and az; az <-> trainer (games out, ONNX net in); oracle grades via referee; az, search and oracle all depend on core.
+Dependency sketch: web UI -> server (JSON over a WebSocket); server and referee -> players, either built in or an engine (protocol); engine uses search and az; az <-> trainer (games out, ONNX net in); oracle grades via referee; az, search and oracle all depend on core.
 
 The engine binary loads either the alpha-beta search or the AlphaZero player. The oracle only grades players through the referee and never plays.
 
@@ -44,7 +44,7 @@ The engine binary loads either the alpha-beta search or the AlphaZero player. Th
 | `az` | library | Rust | MCTS, self-play workers, ONNX inference through `ort` |
 | `engine` | binary | Rust | Speaks the protocol and wraps any player |
 | `referee` | binary | Rust | Runs matches, logs games, rates players, grades against the oracle |
-| `server` | binary | Rust | WebSocket bridge between the web UI and engine processes |
+| `server` | binary | Rust | Runs games for the web UI over a WebSocket: owns the game and runs the engines, built in or as subprocesses |
 | `trainer` | package | Python | PyTorch training, ONNX export |
 | `ui` | web app | TypeScript | Board, game setup, analysis view |
 
@@ -52,7 +52,7 @@ Crate names carry a `bsq-` prefix (`core` is `bsq-core`, and so on).
 
 ## Engine protocol
 
-Engines speak a line-based text protocol, modelled on GTP (Go) and UCI (chess), over stdin/stdout, and the UI uses it over a WebSocket. Inside Rust, every player (built in, an engine subprocess, or the human at the terminal) implements the `Player` trait, whose methods can fail or resign, so the referee drives them all the same way.
+Engines speak a line-based text protocol, modelled on GTP (Go) and UCI (chess), over stdin/stdout. Inside Rust, every player (built in, an engine subprocess, or the human at the terminal) implements the `Player` trait, whose methods can fail or resign, so the referee drives them all the same way.
 
 Squares are named `a1` to `e5` (columns a to e, rows 1 to 5), plus `pass`.
 
@@ -71,7 +71,7 @@ Squares are named `a1` to `e5` (columns a to e, rows 1 to 5), plus `pass`.
 
 Every command gets zero or more progress lines (`info`, `board`) and one terminal line (`ok`, `error <kind> [detail]`, `protocol`, `bestmove`, `resign`, `score` or `legal`), so a reader always knows when a reply has ended. Blank lines are ignored and get no reply. The full syntax is the module documentation of `bsq-protocol`.
 
-Messages carry a version handshake so the UI and engine can change separately. A JSON form of the same messages can sit on top for the web UI.
+Messages carry a version handshake so a controller and an engine can change separately. The web UI does not use this protocol: it exchanges whole-game JSON messages with the server, specified in the `message` module of `bsq-server`.
 
 ## Staged milestones
 
@@ -105,15 +105,15 @@ The work splits into 28 commits. Each one is a single logical change, and most l
 | 7 | Players | Engine binary | Stdin/stdout protocol loop that wraps any `Player`, options for choosing the player | 200 |
 | 8 | Players | Referee | Matches between in-process or subprocess players, legality checks, game logs as JSON lines, CLI | 350 |
 | 9 | Players | Terminal human player | Board drawn in the terminal, move entry, play against any engine | 250 |
-| 10 | UI | WebSocket server | Spawns engine processes, bridges JSON messages to the text protocol | 300 |
-| 11 | UI | Board app | TypeScript app (Vite), board for plane and torus, human vs human through the server | 350 |
-| 12 | UI | Game setup and history | Choose human or engine for each side, engine level, komi and variant, move list, undo, evaluation display | 350 |
+| 10 | UI | WebSocket server | Owns the game and runs the engines for each connection; JSON actions in, whole game states out | 300 |
+| 11 | UI | Board app | TypeScript app (React, Vite), served by the server, board for plane and torus, human vs human through the server | 350 |
+| 12 | UI | Game setup and history | Choose human or engine for each side, komi and variant, move list, undo | 350 |
 | 13 | Oracle | Benchmarks and faster canonical form | Criterion benchmarks for move generation and `canonical` on both variants; cheaper canonicalization (incremental symmetric hashes updated per move, anchoring torus shifts on a piece of the first player, sharing work between images); expose which symmetry `canonical` chose, which the transposition table and training data need | 300 |
 | 14 | Oracle | Exact solver | Open-addressing hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
 | 15 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts value and its default komi | 300 |
 | 16 | Alpha-beta | Negamax with a heuristic | Fixed-depth negamax with alpha-beta, first heuristic evaluation, exact scores at the end of the game | 250 |
 | 17 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
-| 18 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `choose` in the engine, difficulty levels | 250 |
+| 18 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `choose` in the engine, difficulty levels; evaluation display and engine level in the UI, which had nothing to show before | 250 |
 | 19 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
 | 20 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
 | 21 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
@@ -150,9 +150,10 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 
 ## UI
 
-A TypeScript web app connects over a WebSocket to a small local server, and that server runs the engine through the protocol. The engine stays a separate native process, so neural-net inference stays native and fast.
+A TypeScript web app (React, built with Vite, board drawn in SVG) connects over a WebSocket to a small local server. The server owns the game: the browser sends actions and draws the whole state that comes back, so the rules exist only in Rust. Engines run natively in the server or as subprocesses, so neural-net inference stays native and fast.
 
-- First version (stage 2): a board for either variant, setting up a game (human or engine on each side, engine level, komi), move history with undo, and an engine evaluation display.
+- First version (stage 2): a board for either variant, setting up a game (human or engine on each side, komi), and move history with undo.
+- With the alpha-beta engine (commit 18): engine level and an evaluation display.
 - Later: an analysis view that shows the oracle's value for every legal move, for learning and debugging.
 - Possible later: a Mac desktop app with Tauri, or the alpha-beta engine compiled to WASM so the page runs with no server.
 

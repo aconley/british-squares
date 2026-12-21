@@ -1,0 +1,435 @@
+//! Plays games against the `bsq-server` binary over a real WebSocket.
+
+use std::io::{BufRead, BufReader};
+use std::net::TcpStream;
+#[cfg(unix)]
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::{Message, WebSocket};
+
+/// A running server, killed on drop.
+struct Server {
+    process: Child,
+    /// The host and port it listens on.
+    address: String,
+}
+
+impl Server {
+    fn start(args: &[&str]) -> Self {
+        let mut process = Command::new(env!("CARGO_BIN_EXE_bsq-server"))
+            .args(["--port", "0"])
+            .args(args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(process.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let address = line.trim().strip_prefix("Listening on http://").unwrap();
+        Self {
+            address: address.to_owned(),
+            process,
+        }
+    }
+
+    /// Connects and returns the browser's end and the `welcome` message.
+    fn connect(&self) -> (Browser, Value) {
+        let (socket, _) = tungstenite::connect(format!("ws://{}/ws", self.address)).unwrap();
+        let MaybeTlsStream::Plain(stream) = socket.get_ref() else {
+            panic!("the connection is not encrypted");
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let mut browser = Browser { socket };
+        let welcome = browser.receive();
+        (browser, welcome)
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+struct Browser {
+    socket: WebSocket<MaybeTlsStream<TcpStream>>,
+}
+
+impl Browser {
+    fn receive(&mut self) -> Value {
+        let message = self.socket.read().unwrap();
+        serde_json::from_str(message.to_text().unwrap()).unwrap()
+    }
+
+    fn send(&mut self, message: Value) -> Value {
+        self.socket
+            .send(Message::text(message.to_string()))
+            .unwrap();
+        self.receive()
+    }
+
+    fn new_game(&mut self, topology: &str, first: Value, second: Value) -> Value {
+        self.send(json!({
+            "type": "new_game", "topology": topology, "komi": 2, "first": first, "second": second,
+        }))
+    }
+
+    fn play(&mut self, square: &str) -> Value {
+        self.send(json!({"type": "play", "square": square}))
+    }
+
+    fn undo(&mut self) -> Value {
+        self.send(json!({"type": "undo"}))
+    }
+
+    /// Receives states until no engine is thinking.
+    fn wait_for_engines(&mut self, mut state: Value) -> Value {
+        while state["status"]["kind"] == "engine_turn" {
+            state = self.receive();
+        }
+        state
+    }
+
+    /// Plays the first legal square for every human turn until the game ends.
+    fn play_to_the_end(&mut self, state: Value) -> Value {
+        let mut state = self.wait_for_engines(state);
+        while state["status"]["kind"] == "human_turn" {
+            state = self.play(state["legal"][0].as_str().unwrap());
+            state = self.wait_for_engines(state);
+        }
+        state
+    }
+}
+
+fn human() -> Value {
+    json!("human")
+}
+
+fn engine(name: &str) -> Value {
+    json!({ "engine": name })
+}
+
+/// An engine written as a shell script: it answers `choose` by running
+/// `on_choose`, which can read `$rules` and `$moves` (the arguments of those
+/// commands), and any other command properly. The file is deleted on drop.
+#[cfg(unix)]
+struct ScriptedEngine {
+    path: PathBuf,
+}
+
+#[cfg(unix)]
+impl ScriptedEngine {
+    /// Writes the script; `test` keeps the files of parallel tests apart.
+    fn new(test: &str, on_choose: &str) -> Self {
+        let name = format!("bsq-server-{test}-{}.sh", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let script = format!(
+            "while read command rest; do case $command in \
+         protocol) echo 'protocol 1';; choose) {on_choose};; rules) rules=$rest; echo ok;; position) moves=$rest; echo ok;; \
+         quit) exit;; *) echo ok;; \
+         esac; done"
+        );
+        std::fs::write(&path, script).unwrap();
+        Self { path }
+    }
+
+    /// Starts a server that offers this engine as `scripted`.
+    fn serve(&self) -> Server {
+        let option = format!("scripted=cmd:/bin/sh {}", self.path.display());
+        Server::start(&["--engine", &option])
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ScriptedEngine {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[test]
+fn welcome_lists_the_engines_and_variants() {
+    let server = Server::start(&["--engine", "fixed=greedy:7"]);
+    let (_, welcome) = server.connect();
+    assert_eq!(
+        welcome,
+        json!({
+            "type": "welcome",
+            "engines": ["greedy", "random", "fixed"],
+            "variants": [
+                {"topology": "plane", "default_komi": 2},
+                {"topology": "torus", "default_komi": 0},
+            ],
+        })
+    );
+}
+
+#[test]
+fn the_state_describes_the_game() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), human());
+    browser.play("a1");
+    let mut state = browser.play("c3");
+    let legal = state["legal"].take();
+    assert_eq!(
+        state,
+        json!({
+            "type": "state",
+            "topology": "plane",
+            "komi": 2,
+            "players": {"first": "human", "second": "human"},
+            "moves": ["a1", "c3"],
+            "pieces": {"first": ["a1"], "second": ["c3"]},
+            "margin": -2,
+            "to_move": "first",
+            "legal": null,
+            "can_undo": true,
+            "status": {"kind": "human_turn"},
+        })
+    );
+    // Every square but the two pieces and the neighbors of c3.
+    assert_eq!(legal.as_array().unwrap().len(), 25 - 2 - 4);
+    assert!(!legal.as_array().unwrap().contains(&json!("c2")));
+}
+
+#[test]
+fn a_torus_game_allows_the_center_and_wraps_around() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    let state = browser.new_game("torus", human(), human());
+    assert_eq!(state["legal"].as_array().unwrap().len(), 25);
+    let state = browser.play("a1");
+    assert!(!state["legal"].as_array().unwrap().contains(&json!("e1")));
+}
+
+#[test]
+fn a_human_can_finish_a_game_against_greedy_on_either_side() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    for (first, second) in [(human(), engine("greedy")), (engine("greedy"), human())] {
+        let state = browser.new_game("plane", first, second);
+        let state = browser.play_to_the_end(state);
+        assert_eq!(state["status"]["kind"], "finished", "{state}");
+        let winner = match state["margin"].as_i64().unwrap() {
+            0 => Value::Null,
+            margin if margin > 0 => json!("first"),
+            _ => json!("second"),
+        };
+        assert_eq!(state["status"]["winner"], winner);
+        assert_eq!(state["legal"], json!([]));
+    }
+}
+
+#[test]
+fn a_side_that_cannot_place_passes_automatically() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    let start = browser.new_game("plane", human(), human());
+    let end = browser.play_to_the_end(start);
+    let moves = end["moves"].as_array().unwrap();
+    let placed = moves.iter().filter(|mv| *mv != "pass").count();
+    assert!(placed < moves.len(), "this game has no pass: {end}");
+    // Undoing takes back one placement, along with any passes after it.
+    for left in (0..placed).rev() {
+        let state = browser.undo();
+        let moves = state["moves"].as_array().unwrap();
+        assert_eq!(moves.iter().filter(|mv| *mv != "pass").count(), left);
+        assert_eq!(state["status"]["kind"], "human_turn");
+        assert_eq!(state["can_undo"], left > 0);
+    }
+}
+
+#[test]
+fn undo_against_an_engine_goes_back_to_the_human() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    let state = browser.new_game("plane", engine("greedy"), human());
+    let before = browser.wait_for_engines(state);
+    // Only the engine has moved, so there is no choice to take back.
+    assert_eq!(before["can_undo"], false);
+    assert_eq!(browser.undo()["message"], "nothing to undo");
+
+    let state = browser.play(before["legal"][0].as_str().unwrap());
+    let after = browser.wait_for_engines(state);
+    assert_eq!(after["moves"].as_array().unwrap().len(), 3);
+    assert_eq!(browser.undo(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_move_for_an_undone_position_is_ignored() {
+    // Slow to answer 1. a1, and with a move that would be legal after 1. b1.
+    let engine_script = ScriptedEngine::new(
+        "undone",
+        "case $moves in *a1) sleep 1; echo 'bestmove e5';; *) echo 'bestmove a5';; esac",
+    );
+    let server = engine_script.serve();
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), engine("scripted"));
+    assert_eq!(browser.play("a1")["status"]["kind"], "engine_turn");
+    // Let the engine start thinking about the move before it is undone.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(browser.undo()["moves"], json!([]));
+    let state = browser.play("b1");
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["moves"], json!(["b1", "a5"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_move_for_an_abandoned_game_is_ignored() {
+    let engine_script = ScriptedEngine::new(
+        "abandoned",
+        "sleep 1; case $rules in *plane*) echo 'bestmove a1';; *) echo 'bestmove e5';; esac",
+    );
+    let server = engine_script.serve();
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", engine("scripted"), human());
+    // Also waiting for its first move, like the abandoned game.
+    let state = browser.new_game("torus", engine("scripted"), engine("scripted"));
+    assert_eq!(state["status"]["kind"], "engine_turn");
+    let state = browser.receive();
+    assert_eq!(state["topology"], "torus");
+    assert_eq!(state["moves"], json!(["e5"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_engine_that_resigns_ends_the_game_until_undone() {
+    let engine_script = ScriptedEngine::new("resigns", "echo resign");
+    let server = engine_script.serve();
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), engine("scripted"));
+    let state = browser.play("a1");
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["status"], json!({"kind": "engine_resigned"}));
+    assert_eq!(state["to_move"], "second");
+    assert_eq!(browser.play("c1")["type"], "error");
+    assert_eq!(browser.undo()["status"]["kind"], "human_turn");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_illegal_engine_move_is_an_engine_failure() {
+    let engine_script = ScriptedEngine::new("illegal", "echo 'bestmove a2'");
+    let server = engine_script.serve();
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), engine("scripted"));
+    let state = browser.play("a1");
+    let state = browser.wait_for_engines(state);
+    assert_eq!(
+        state["status"],
+        json!({"kind": "engine_failed", "reason": "illegal move: a2"})
+    );
+    assert_eq!(state["moves"], json!(["a1"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_engine_that_dies_is_restarted_after_an_undo() {
+    // Dies when asked to reply to a1.
+    let engine_script = ScriptedEngine::new(
+        "dies",
+        "case $moves in *a1) exit;; *) echo 'bestmove a5';; esac",
+    );
+    let server = engine_script.serve();
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), engine("scripted"));
+    let state = browser.play("a1");
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["status"]["kind"], "engine_failed");
+    browser.undo();
+    let state = browser.play("b1");
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["moves"], json!(["b1", "a5"]));
+}
+
+#[test]
+fn two_engines_play_a_game_by_themselves() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    let state = browser.new_game("torus", engine("greedy"), engine("random"));
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["status"]["kind"], "finished");
+    assert_eq!(state["can_undo"], false);
+}
+
+#[test]
+fn bad_messages_get_an_error_and_change_nothing() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    assert_eq!(browser.play("a1")["message"], "no game has been started");
+    let before = browser.new_game("plane", human(), human());
+    for (message, mentioned) in [
+        (json!({"type": "play", "square": "c3"}), "illegal move: c3"),
+        (json!({"type": "play", "square": "f1"}), "f1"),
+        (json!({"type": "castle"}), "castle"),
+        (json!({"type": "undo", "steps": 3}), "steps"),
+        (
+            json!({"type": "new_game", "topology": "plane", "komi": 2,
+                "first": "human", "second": {"engine": "stockfish"}}),
+            "stockfish",
+        ),
+    ] {
+        let error = browser.send(message);
+        assert_eq!(error["type"], "error");
+        let text = error["message"].as_str().unwrap();
+        assert!(text.contains(mentioned), "{text}");
+    }
+    let mut after = browser.play("a1");
+    assert_eq!(after["moves"], json!(["a1"]));
+    after = browser.undo();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn each_connection_has_its_own_game() {
+    let server = Server::start(&[]);
+    let (mut one, _) = server.connect();
+    let (mut two, _) = server.connect();
+    one.new_game("plane", human(), human());
+    two.new_game("plane", human(), human());
+    one.play("a1");
+    assert_eq!(two.play("e5")["moves"], json!(["e5"]));
+}
+
+#[test]
+fn another_websites_page_cannot_connect() {
+    let server = Server::start(&[]);
+    let url = format!("ws://{}/ws", server.address);
+    let mut request = url.into_client_request().unwrap();
+    let origin = "https://example.com".parse().unwrap();
+    request.headers_mut().insert("Origin", origin);
+    let Err(tungstenite::Error::Http(response)) = tungstenite::connect(request) else {
+        panic!("the server accepted the connection");
+    };
+    assert_eq!(response.status(), 403);
+}
+
+#[test]
+fn bad_engine_options_stop_the_server_at_startup() {
+    for (option, mentioned) in [
+        ("greedy", "NAME=SPEC"),
+        ("greedy=random", "two engines"),
+        ("mine=chess", "unknown player"),
+        ("mine=cmd:/no/such/program", "cannot start"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_bsq-server"))
+            .args(["--port", "0", "--engine", option])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(mentioned), "{option}: {stderr}");
+    }
+}

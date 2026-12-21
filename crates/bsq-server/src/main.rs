@@ -1,0 +1,106 @@
+//! `bsq-server`: plays British Squares games with a browser.
+//!
+//! A browser opens a WebSocket at `/ws` and exchanges the JSON messages
+//! specified in [`message`]. Each connection has its own game, which ends
+//! when it closes. The server listens on this machine only.
+
+mod connection;
+mod engine;
+mod message;
+mod session;
+
+use std::net::Ipv4Addr;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::routing::get;
+use bsq_players::SearchLimits;
+use clap::Parser;
+use tokio::net::TcpListener;
+
+use crate::connection::Settings;
+use crate::engine::EngineOption;
+
+/// Plays British Squares games with a browser, on this machine only.
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    /// The port to listen on; 0 picks a free one.
+    #[arg(long, default_value_t = 8080)]
+    port: u16,
+
+    /// Offer another engine besides greedy and random (repeatable).
+    ///
+    /// SPEC is as in bsq-referee: `random:SEED`, `greedy:SEED` or
+    /// `cmd:<command line>` for a program that speaks the engine protocol.
+    #[arg(long = "engine", value_name = "NAME=SPEC", value_parser = parse_engine)]
+    engines: Vec<EngineOption>,
+
+    /// Time limit per engine move, in milliseconds.
+    #[arg(long, value_name = "MS", default_value_t = 1000)]
+    movetime: u64,
+}
+
+fn parse_engine(text: &str) -> Result<EngineOption, String> {
+    match text.split_once('=') {
+        Some((name, spec)) if !name.is_empty() => Ok(EngineOption {
+            name: name.to_owned(),
+            spec: spec.to_owned(),
+        }),
+        _ => Err("expected NAME=SPEC".to_owned()),
+    }
+}
+
+/// The built-in engines followed by `extra`. Fails if two share a name or one
+/// cannot start, so that a mistake shows up now and not in the middle of a
+/// game.
+fn all_engines(extra: Vec<EngineOption>) -> Result<Vec<EngineOption>, String> {
+    let mut engines: Vec<_> = ["greedy", "random"]
+        .map(|name| EngineOption {
+            name: name.to_owned(),
+            spec: name.to_owned(),
+        })
+        .into();
+    for engine in extra {
+        if engines.iter().any(|other| other.name == engine.name) {
+            return Err(format!("two engines are named {:?}", engine.name));
+        }
+        engine
+            .build()
+            .map_err(|e| format!("engine {:?}: {e}", engine.name))?;
+        engines.push(engine);
+    }
+    Ok(engines)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    match run(Cli::parse()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("bsq-server: {message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<(), String> {
+    let settings = Settings {
+        engines: all_engines(cli.engines)?,
+        limits: SearchLimits {
+            move_time: Some(Duration::from_millis(cli.movetime)),
+            depth: None,
+        },
+    };
+    let app = Router::new()
+        .route("/ws", get(connection::connect))
+        .with_state(Arc::new(settings));
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, cli.port))
+        .await
+        .map_err(|e| format!("cannot listen on port {}: {e}", cli.port))?;
+    let address = listener.local_addr().map_err(|e| e.to_string())?;
+    println!("Listening on http://{address}");
+    axum::serve(listener, app).await.map_err(|e| e.to_string())
+}

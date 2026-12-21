@@ -1,0 +1,24 @@
+[package]
+name = "bsq-server"
+description = "Local web server that plays British Squares games with a browser over a WebSocket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+bsq-core = { path = "../bsq-core" }
+bsq-players = { path = "../bsq-players" }
+bsq-referee = { path = "../bsq-referee" }
+clap = { version = "4.6", features = ["derive", "wrap_help"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync"] }
+
+[dev-dependencies]
+tungstenite = "0.29"
+
+[lints]
+workspace = true

@@ -1,0 +1,222 @@
+//! One game between any mix of humans and engines.
+
+use bsq_core::{Bitboard, Move, Outcome, Rules, Side, Square};
+use bsq_players::{Game, PlayerError, SearchLimits};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+
+use crate::engine::{Answer, EngineOption, EngineThread};
+use crate::message::{AsString, BySide, GameSetup, GameState, PlayerChoice, Status};
+
+/// A game in progress and the players in it.
+///
+/// Engines think on their own threads, and [`engine_moved`](Self::engine_moved)
+/// waits for them, so a human can undo or start again while one is thinking.
+pub struct Session {
+    game: Game,
+    /// The players, indexed by `Side as usize`.
+    seats: [Seat; 2],
+    /// Counts the changes to the game, so that an engine's answer to a
+    /// position that has since been undone can be recognized and ignored.
+    revision: u64,
+    /// Why the engine to move is not going to, if it resigned or failed.
+    engine_error: Option<PlayerError>,
+    /// Where the engines of this game answer. Each game has its own channel,
+    /// so a late answer from an earlier game cannot arrive here.
+    answers: UnboundedReceiver<Answer>,
+    /// Keeps `answers` open even in a game without engines.
+    _answers_sender: UnboundedSender<Answer>,
+}
+
+/// Who plays a side.
+enum Seat {
+    Human,
+    Engine { name: String, thread: EngineThread },
+}
+
+impl Session {
+    /// Starts the game described by `setup`, which may name any of `engines`.
+    /// The engines get `limits` for each move.
+    pub fn new(
+        setup: GameSetup,
+        engines: &[EngineOption],
+        limits: SearchLimits,
+    ) -> Result<Self, String> {
+        let rules = Rules {
+            topology: setup.topology.0,
+            komi: setup.komi,
+        };
+        let find = |choice| match choice {
+            PlayerChoice::Human => Ok(None),
+            PlayerChoice::Engine(name) => engines
+                .iter()
+                .find(|engine| engine.name == name)
+                .map(Some)
+                .ok_or_else(|| format!("there is no engine named {name:?}")),
+        };
+        // Look up both before starting either.
+        let chosen = [find(setup.first)?, find(setup.second)?];
+        let (answers_sender, answers) = mpsc::unbounded_channel();
+        let seats = chosen.map(|engine| match engine {
+            None => Seat::Human,
+            Some(engine) => Seat::Engine {
+                name: engine.name.clone(),
+                thread: EngineThread::start(engine.clone(), limits, answers_sender.clone()),
+            },
+        });
+        let mut session = Self {
+            game: Game::new(rules),
+            seats,
+            revision: 0,
+            engine_error: None,
+            answers,
+            _answers_sender: answers_sender,
+        };
+        session.begin_turn();
+        Ok(session)
+    }
+
+    /// Places a piece for the human to move.
+    pub fn play(&mut self, square: Square) -> Result<(), String> {
+        if self.status() != Status::HumanTurn {
+            return Err("it is not a human's turn".to_owned());
+        }
+        self.game
+            .play(Move::Place(square))
+            .map_err(|e| e.to_string())?;
+        self.begin_turn();
+        Ok(())
+    }
+
+    /// Goes back to the last time a human chose a square.
+    pub fn undo(&mut self) -> Result<(), String> {
+        let index = self.last_human_choice().ok_or("nothing to undo")?;
+        while self.game.moves().len() > index {
+            self.game.undo();
+        }
+        self.begin_turn();
+        Ok(())
+    }
+
+    /// Waits until the engine to move has answered, and plays its move or
+    /// records why there is none. Waits forever if no engine is to move.
+    /// Nothing is lost if the future is dropped before it completes.
+    pub async fn engine_moved(&mut self) {
+        let choice = loop {
+            let answer = self.answers.recv().await;
+            let answer = answer.expect("the session holds a sender");
+            if answer.revision == self.revision {
+                break answer.choice;
+            }
+        };
+        let played = choice.and_then(|choice| {
+            let mv = choice.ok_or_else(|| PlayerError::Failed("chose no move".to_owned()))?;
+            self.game
+                .play(mv)
+                .map_err(|e| PlayerError::Failed(e.to_string()))
+        });
+        match played {
+            Ok(()) => self.begin_turn(),
+            Err(error) => self.engine_error = Some(error),
+        }
+    }
+
+    /// The state to show in the browser.
+    pub fn state(&self) -> GameState {
+        let position = self.game.position();
+        let status = self.status();
+        let legal = match status {
+            Status::HumanTurn => position.legal_placements(),
+            _ => Bitboard::EMPTY,
+        };
+        let squares = |board: Bitboard| board.iter().map(AsString).collect();
+        let rules = self.game.rules();
+        GameState {
+            topology: AsString(rules.topology),
+            komi: rules.komi,
+            players: BySide {
+                first: self.seat(Side::First).choice(),
+                second: self.seat(Side::Second).choice(),
+            },
+            moves: self.game.moves().iter().copied().map(AsString).collect(),
+            pieces: BySide {
+                first: squares(position.pieces(Side::First)),
+                second: squares(position.pieces(Side::Second)),
+            },
+            margin: position.margin(),
+            to_move: position.to_move().into(),
+            legal: squares(legal),
+            can_undo: self.last_human_choice().is_some(),
+            status,
+        }
+    }
+
+    /// Starts the turn of the side to move after any change to the game:
+    /// passes if that is the only move, and asks for a move if the turn is an
+    /// engine's.
+    fn begin_turn(&mut self) {
+        self.revision += 1;
+        self.engine_error = None;
+        // Passing is legal only when it is the only move. The other side can
+        // then place, or the game would be over, so one pass is enough.
+        if self.game.position().is_legal(Move::Pass) {
+            self.game.play(Move::Pass).expect("the pass is legal");
+        }
+        if self.game.is_over() {
+            return;
+        }
+        if let Seat::Engine { thread, .. } = self.seat(self.game.position().to_move()) {
+            thread.request_move(self.revision, self.game.clone());
+        }
+    }
+
+    /// The index in `moves` of the last square a human chose, if any.
+    fn last_human_choice(&self) -> Option<usize> {
+        self.game
+            .moves()
+            .iter()
+            .enumerate()
+            .rposition(|(index, &mv)| {
+                // Passes are moves too, so the sides strictly alternate.
+                let side = if index % 2 == 0 {
+                    Side::First
+                } else {
+                    Side::Second
+                };
+                mv != Move::Pass && matches!(self.seat(side), Seat::Human)
+            })
+    }
+
+    fn status(&self) -> Status {
+        if let Some(outcome) = self.game.outcome() {
+            let winner = match outcome {
+                Outcome::Win(side) => Some(side.into()),
+                Outcome::Draw => None,
+            };
+            return Status::Finished { winner };
+        }
+        match &self.engine_error {
+            Some(PlayerError::Resigned) => Status::EngineResigned,
+            Some(PlayerError::Failed(reason)) => Status::EngineFailed {
+                reason: reason.clone(),
+            },
+            None => match self.seat(self.game.position().to_move()) {
+                Seat::Human => Status::HumanTurn,
+                Seat::Engine { .. } => Status::EngineTurn,
+            },
+        }
+    }
+
+    fn seat(&self, side: Side) -> &Seat {
+        &self.seats[side as usize]
+    }
+}
+
+impl Seat {
+    /// The choice that put this player here.
+    fn choice(&self) -> PlayerChoice {
+        match self {
+            Self::Human => PlayerChoice::Human,
+            Self::Engine { name, .. } => PlayerChoice::Engine(name.clone()),
+        }
+    }
+}

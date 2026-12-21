@@ -1,0 +1,227 @@
+//! The JSON messages between the browser and the server. This module
+//! documentation is the specification; [`ClientMessage`] and
+//! [`ServerMessage`] are its typed form.
+//!
+//! Each WebSocket text message is one JSON object whose `type` says what it
+//! is. The server owns the game: the browser sends actions, and after every
+//! change the server sends the whole state, so the browser needs no knowledge
+//! of the rules. Squares are `a1` to `e5`, a move is a square or `pass`, and
+//! a side is `first` or `second`.
+//!
+//! # From the browser
+//!
+//! | Message | Meaning |
+//! | --- | --- |
+//! | `{"type":"new_game","topology":"plane","komi":2,"first":"human","second":{"engine":"greedy"}}` | Start a game, dropping the current one. The topology is `plane` or `torus`; each player is `"human"` or an engine from `welcome` |
+//! | `{"type":"play","square":"c2"}` | Place a piece for the human to move |
+//! | `{"type":"undo"}` | Go back to the last time a human chose a square |
+//!
+//! There is no message for passing: a side with no legal placement passes
+//! automatically, and the pass appears in `moves`.
+//!
+//! # From the server
+//!
+//! `welcome` is sent once, when the browser connects:
+//!
+//! ```json
+//! {"type":"welcome","engines":["greedy","random"],
+//!  "variants":[{"topology":"plane","default_komi":2},{"topology":"torus","default_komi":0}]}
+//! ```
+//!
+//! `state` follows every change to the game:
+//!
+//! ```json
+//! {"type":"state","topology":"plane","komi":2,
+//!  "players":{"first":"human","second":{"engine":"greedy"}},
+//!  "moves":["a1","c3"],"pieces":{"first":["a1"],"second":["c3"]},
+//!  "margin":-2,"to_move":"first",
+//!  "legal":["b1","c1","d1","e1","a2","b2","d2","e2","a3","e3","a4","b4","d4","e4",
+//!           "a5","b5","c5","d5","e5"],
+//!  "can_undo":true,"status":{"kind":"human_turn"}}
+//! ```
+//!
+//! - `moves` includes passes, so the sides strictly alternate, starting with
+//!   the first. An automatic pass arrives in the same `state` as the move
+//!   before it.
+//! - `margin` is the first player's pieces minus the second's, minus komi.
+//! - `legal` holds the squares a human may play now, so it is empty unless
+//!   the status is `human_turn`.
+//! - `status` has a `kind`: `human_turn`; `engine_turn` (the engine is
+//!   thinking); `finished`, with `winner` a side, or `null` for a draw;
+//!   `engine_resigned`; or `engine_failed`, with a `reason`. In the last two
+//!   the engine is the side in `to_move`. If `can_undo` is true, an `undo`
+//!   resumes the game, with the engine restarted if it failed.
+//!
+//! `{"type":"error","message":"..."}` answers a message that could not be
+//! carried out. The game is unchanged, and no `state` is sent in reply.
+//!
+//! An engine's move can arrive at any time, also between a message and its
+//! reply. The latest `state` is always the current one.
+
+use std::fmt;
+use std::str::FromStr;
+
+use bsq_core::{Move, Side, Square, Topology};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+
+/// A message from the browser. See the [module documentation](self).
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ClientMessage {
+    /// Start a game.
+    NewGame(GameSetup),
+    /// Place a piece for the human to move.
+    Play {
+        /// Where to place it.
+        square: AsString<Square>,
+    },
+    /// Go back to the last time a human chose a square.
+    ///
+    /// Braces, because serde ignores unknown fields in a variant without them.
+    Undo {},
+}
+
+/// What game to play, and who plays it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameSetup {
+    /// The variant.
+    pub topology: AsString<Topology>,
+    /// Points given to the second player.
+    pub komi: i8,
+    /// Who moves first.
+    pub first: PlayerChoice,
+    /// Who moves second.
+    pub second: PlayerChoice,
+}
+
+/// Who plays a side.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerChoice {
+    /// Someone at the browser.
+    Human,
+    /// The engine with this name, one of those listed in `welcome`.
+    Engine(String),
+}
+
+/// A message to the browser. See the [module documentation](self).
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerMessage {
+    /// What the server offers; sent once.
+    Welcome {
+        /// The names of the engines.
+        engines: Vec<String>,
+        /// The variants, the default first.
+        variants: Vec<Variant>,
+    },
+    /// The whole state of the game.
+    State(GameState),
+    /// The last message could not be carried out.
+    Error {
+        /// What went wrong.
+        message: String,
+    },
+}
+
+/// A variant and the komi it is normally played with.
+#[derive(Debug, Serialize)]
+pub struct Variant {
+    /// What tells the variants apart.
+    pub topology: AsString<Topology>,
+    /// The komi to suggest.
+    pub default_komi: i8,
+}
+
+/// The whole state of a game, as the browser shows it.
+#[derive(Debug, Serialize)]
+pub struct GameState {
+    /// The variant.
+    pub topology: AsString<Topology>,
+    /// Points given to the second player.
+    pub komi: i8,
+    /// Who plays each side.
+    pub players: BySide<PlayerChoice>,
+    /// The moves so far, oldest first, passes included.
+    pub moves: Vec<AsString<Move>>,
+    /// Each side's pieces.
+    pub pieces: BySide<Vec<AsString<Square>>>,
+    /// First minus second minus komi, counting the pieces now on the board.
+    pub margin: i16,
+    /// Whose turn it is.
+    pub to_move: SideName,
+    /// Where a human may place a piece now.
+    pub legal: Vec<AsString<Square>>,
+    /// Whether `undo` would succeed.
+    pub can_undo: bool,
+    /// What the game is waiting for, or how it ended.
+    pub status: Status,
+}
+
+/// One value for each side.
+#[derive(Debug, Serialize)]
+pub struct BySide<T> {
+    /// The first player's.
+    pub first: T,
+    /// The second player's.
+    pub second: T,
+}
+
+/// What the game is waiting for, or how it ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Status {
+    /// A human is to move.
+    HumanTurn,
+    /// An engine is choosing its move.
+    EngineTurn,
+    /// Neither side can place a piece.
+    Finished {
+        /// The winning side, or `None` for a draw.
+        winner: Option<SideName>,
+    },
+    /// The engine to move gave up.
+    EngineResigned,
+    /// The engine to move broke down.
+    EngineFailed {
+        /// What happened.
+        reason: String,
+    },
+}
+
+/// A [`Side`] written as `first` or `second`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SideName {
+    /// The player who moves first.
+    First,
+    /// The player who moves second.
+    Second,
+}
+
+impl From<Side> for SideName {
+    fn from(side: Side) -> Self {
+        match side {
+            Side::First => Self::First,
+            Side::Second => Self::Second,
+        }
+    }
+}
+
+/// A value whose JSON form is the string that it prints as and parses from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsString<T>(pub T);
+
+impl<T: fmt::Display> Serialize for AsString<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+impl<'de, T: FromStr<Err: fmt::Display>> Deserialize<'de> for AsString<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map(Self).map_err(de::Error::custom)
+    }
+}
