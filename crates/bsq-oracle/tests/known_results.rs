@@ -1,0 +1,50 @@
+//! Solves both variants completely and checks the results. British Squares is
+//! compared with the published solution, Chris Wellons, "Solving 'British
+//! Square'", 2020 (<https://nullprogram.com/blog/2020/10/19/>). It is slow
+//! without optimization, so run these with
+//! `cargo test --release -p bsq-oracle -- --include-ignored`.
+
+use bsq_core::{Position, Rules, Topology};
+use bsq_oracle::{GameCounts, Solution, count_games};
+
+#[test]
+#[ignore = "visits 8.7 million positions; run with `cargo test --release -p bsq-oracle -- --include-ignored`"]
+fn squares_counts_match_the_published_solution() {
+    assert_eq!(
+        count_games(Topology::Plane),
+        GameCounts {
+            games: 4_233_789_642_926_592,
+            positions: 8_659_987,
+            finished_positions: 6_955,
+        }
+    );
+}
+
+#[test]
+#[ignore = "visits 8.7 million positions; run with `cargo test --release -p bsq-oracle -- --include-ignored`"]
+fn the_first_player_wins_squares_by_two() {
+    let start = Position::new(Rules::BRITISH_SQUARES);
+    let solution = Solution::compute(Topology::Plane);
+    assert_eq!(solution.margin_before_komi(&start), Some(2));
+}
+
+/// Nobody has published these. The number of games and the margin below were
+/// confirmed once by a separate solver that did not use symmetry.
+#[test]
+fn donuts_counts_have_not_changed() {
+    assert_eq!(
+        count_games(Topology::Torus),
+        GameCounts {
+            games: 2_927_815_488_000,
+            positions: 85_497,
+            finished_positions: 298,
+        }
+    );
+}
+
+#[test]
+fn the_first_player_wins_donuts_by_two() {
+    let start = Position::new(Rules::BRITISH_DONUTS);
+    let solution = Solution::compute(Topology::Torus);
+    assert_eq!(solution.margin_before_komi(&start), Some(2));
+}
