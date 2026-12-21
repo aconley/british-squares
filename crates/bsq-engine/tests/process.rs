@@ -106,13 +106,18 @@ fn closing_stdin_without_quit_exits_cleanly() {
 }
 
 #[test]
-fn an_unknown_player_is_an_error() {
+fn an_unknown_player_is_a_usage_error_listing_the_choices() {
     let output = Command::new(env!("CARGO_BIN_EXE_bsq-engine"))
         .args(["--player", "minimax"])
         .output()
         .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown player"));
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("minimax"), "{stderr}");
+    assert!(
+        stderr.contains("random") && stderr.contains("greedy"),
+        "{stderr}"
+    );
 }
 
 #[test]
