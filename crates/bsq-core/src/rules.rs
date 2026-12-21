@@ -1,5 +1,9 @@
 //! The settings that pick a variant, and which squares are adjacent.
 
+use std::error::Error;
+use std::fmt;
+use std::str::FromStr;
+
 use crate::symmetry::Shift;
 use crate::{Bitboard, Square};
 
@@ -32,6 +36,49 @@ impl Topology {
         match self {
             Self::Plane => PLANE_NEIGHBORS[square.index()],
             Self::Torus => TORUS_NEIGHBORS[square.index()],
+        }
+    }
+}
+
+impl fmt::Display for Topology {
+    /// Writes `plane` or `torus`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Plane => "plane",
+            Self::Torus => "torus",
+        })
+    }
+}
+
+/// The error from parsing a string that is neither `plane` nor `torus`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseTopologyError {
+    input: String,
+}
+
+impl fmt::Display for ParseTopologyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "invalid topology {:?}: expected plane or torus",
+            self.input
+        )
+    }
+}
+
+impl Error for ParseTopologyError {}
+
+impl FromStr for Topology {
+    type Err = ParseTopologyError;
+
+    /// Parses exactly `plane` or `torus`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "plane" => Ok(Self::Plane),
+            "torus" => Ok(Self::Torus),
+            _ => Err(ParseTopologyError {
+                input: s.to_owned(),
+            }),
         }
     }
 }
@@ -139,6 +186,52 @@ const fn neighbor_table(topology: Topology) -> [Bitboard; Square::COUNT] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn topology_text_round_trips() {
+        for topology in [Topology::Plane, Topology::Torus] {
+            assert_eq!(topology.to_string().parse(), Ok(topology));
+        }
+        assert_eq!(Topology::Plane.to_string(), "plane");
+        assert_eq!(Topology::Torus.to_string(), "torus");
+    }
+
+    fn is_rejected(text: &str) -> bool {
+        text.parse::<Topology>().is_err()
+    }
+
+    #[test]
+    fn topology_parsing_rejects_uppercase() {
+        assert!(is_rejected("Plane"));
+        assert!(is_rejected("TORUS"));
+    }
+
+    #[test]
+    fn topology_parsing_rejects_other_words() {
+        assert!(is_rejected("sphere"));
+        assert!(is_rejected("plan"));
+        assert!(is_rejected("planes"));
+    }
+
+    #[test]
+    fn topology_parsing_rejects_surrounding_whitespace() {
+        assert!(is_rejected(" plane"));
+        assert!(is_rejected("torus\n"));
+    }
+
+    #[test]
+    fn topology_parsing_rejects_the_empty_string() {
+        assert!(is_rejected(""));
+    }
+
+    #[test]
+    fn a_topology_parse_error_names_the_input() {
+        let err = "sphere".parse::<Topology>().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid topology \"sphere\": expected plane or torus"
+        );
+    }
 
     fn square(name: &str) -> Square {
         name.parse().unwrap()

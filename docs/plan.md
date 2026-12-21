@@ -58,17 +58,20 @@ Squares are named `a1` to `e5` (columns a to e, rows 1 to 5), plus `pass`.
 
 | Command | Reply | Purpose |
 | --- | --- | --- |
-| `rules topology=plane center=forbidden komi=2` | `ok` | Set the variant and komi |
+| `protocol 1` | `protocol 1` or `error version` | Version handshake |
+| `rules topology=plane komi=2` | `ok` | Set the variant (`plane` or `torus`) and komi, and start a new empty game; the center rule follows from the topology. Before any `rules`, British Squares (plane, komi 2) is in force |
 | `newgame` | `ok` | Empty board |
-| `position moves c2 b4 ...` | `ok` | Set a position from a move list |
-| `play d4` / `play pass` | `ok` or `error illegal` | Apply one move |
-| `go movetime 500` / `go depth 8` | `info ...` lines, then `bestmove d2` | Search and choose a move |
-| `eval` | `score +2 exact` or `score +0.7 est` | Report the engine's evaluation |
-| `legal` | `a1 a2 ...` | List legal moves |
-| `show` | Board as text | Debugging |
-| `quit` |  | Exit |
+| `position moves c2 b4 ...` | `ok` | Set a position from a move list (may be empty) |
+| `play d4` / `play pass` | `ok`, `error illegal` or `error game-over` | Apply one move |
+| `choose`, `choose movetime 500`, `choose depth 8` (or both) | `info ...` lines, then `bestmove d2`, or `resign` (or `error game-over`, or `error failed` if the player broke down) | Search and choose a move |
+| `eval` | `score +2 exact`, `score +0.7 est` or `error unsupported` | Report the engine's evaluation, from the first player's point of view |
+| `legal` | `legal a1 a2 ...` | List legal moves |
+| `show` | `board ...` lines, then `ok` | Board as text, for debugging |
+| `quit` | none | Exit |
 
-Messages carry a version handshake (`protocol 1`) so the UI and engine can change separately. A JSON form of the same messages can sit on top for the web UI.
+Every command gets zero or more progress lines (`info`, `board`) and one terminal line (`ok`, `error <kind> [detail]`, `protocol`, `bestmove`, `resign`, `score` or `legal`), so a reader always knows when a reply has ended. The full syntax is the module documentation of `bsq-protocol`.
+
+Messages carry a version handshake so the UI and engine can change separately. A JSON form of the same messages can sit on top for the web UI.
 
 ## Staged milestones
 
@@ -110,7 +113,7 @@ The work splits into 28 commits. Each one is a single logical change, and most l
 | 15 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts value and its default komi | 300 |
 | 16 | Alpha-beta | Negamax with a heuristic | Fixed-depth negamax with alpha-beta, first heuristic evaluation, exact scores at the end of the game | 250 |
 | 17 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
-| 18 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `go` in the engine, difficulty levels | 250 |
+| 18 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `choose` in the engine, difficulty levels | 250 |
 | 19 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
 | 20 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
 | 21 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |

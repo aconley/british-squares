@@ -13,6 +13,6 @@ mod symmetry;
 
 pub use bitboard::{Bitboard, SquareIter};
 pub use display::display_board;
-pub use position::{IllegalMove, Move, Outcome, Position, Side};
-pub use rules::{Rules, Topology};
+pub use position::{IllegalMove, Move, Outcome, ParseMoveError, Position, Side};
+pub use rules::{ParseTopologyError, Rules, Topology};
 pub use square::{ParseSquareError, Square};
