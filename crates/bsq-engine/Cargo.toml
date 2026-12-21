@@ -1,0 +1,16 @@
+[package]
+name = "bsq-engine"
+description = "Engine binary that speaks the British Squares protocol over stdin and stdout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bsq-core = { path = "../bsq-core" }
+bsq-players = { path = "../bsq-players" }
+bsq-protocol = { path = "../bsq-protocol" }
+
+[lints]
+workspace = true
