@@ -63,13 +63,13 @@ Squares are named `a1` to `e5` (columns a to e, rows 1 to 5), plus `pass`.
 | `newgame` | `ok` | Empty board |
 | `position moves c2 b4 ...` | `ok` | Set a position from a move list (may be empty) |
 | `play d4` / `play pass` | `ok`, `error illegal` or `error game-over` | Apply one move |
-| `choose`, `choose movetime 500`, `choose depth 8` (or both) | `info ...` lines, then `bestmove d2`, or `resign` (or `error game-over`, or `error failed` if the player broke down) | Search and choose a move |
+| `choose`, `choose movetime 500`, `choose depth 8` (or both) | `info ...` lines, then `bestmove d2`, or `resign` (or `error game-over`, or `error failed` if the player broke down) | Search and choose a move; the move is not played, the controller sends it back as `play` |
 | `eval` | `score +2 exact`, `score +0.7 est` or `error unsupported` | Report the engine's evaluation, from the first player's point of view |
 | `legal` | `legal a1 a2 ...` | List legal moves |
 | `show` | `board ...` lines, then `ok` | Board as text, for debugging |
 | `quit` | none | Exit |
 
-Every command gets zero or more progress lines (`info`, `board`) and one terminal line (`ok`, `error <kind> [detail]`, `protocol`, `bestmove`, `resign`, `score` or `legal`), so a reader always knows when a reply has ended. The full syntax is the module documentation of `bsq-protocol`.
+Every command gets zero or more progress lines (`info`, `board`) and one terminal line (`ok`, `error <kind> [detail]`, `protocol`, `bestmove`, `resign`, `score` or `legal`), so a reader always knows when a reply has ended. Blank lines are ignored and get no reply. The full syntax is the module documentation of `bsq-protocol`.
 
 Messages carry a version handshake so the UI and engine can change separately. A JSON form of the same messages can sit on top for the web UI.
 
