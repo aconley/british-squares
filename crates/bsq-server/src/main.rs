@@ -2,8 +2,22 @@
 //!
 //! It serves the page built from `ui/`, which opens a WebSocket at `/ws` and
 //! exchanges the JSON messages specified in [`message`]. Each connection has
-//! its own game, which ends when it closes. The server listens on this machine
-//! only.
+//! its own game, which ends when it closes.
+//!
+//! # Security
+//!
+//! The browser is not trusted, since a page from any website may try to talk to
+//! a server on this machine:
+//!
+//! - The server listens on the loopback address only, so other machines cannot
+//!   reach it, and [`connection`] refuses pages from other sites.
+//! - Every message is parsed into a type that can hold nothing but squares,
+//!   small numbers and names ([`message::ClientMessage`]).
+//! - Only the command line can say which program to run as an engine. The
+//!   browser sends a name, which must equal the name of one of those engines
+//!   and never becomes part of a command. No shell is involved.
+//! - The page may only load what this server serves
+//!   ([`CONTENT_SECURITY_POLICY`]).
 
 mod connection;
 mod engine;
@@ -17,14 +31,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::http::{HeaderValue, header};
 use axum::routing::get;
 use bsq_players::SearchLimits;
 use clap::Parser;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::engine::EngineOption;
 use crate::session::Settings;
+
+/// Tells the browser to load scripts, styles and images from this server only,
+/// to connect to nothing else, and not to show the page inside another one.
+/// Even if someone managed to put markup in the page, it could not bring a
+/// script of its own.
+const CONTENT_SECURITY_POLICY: HeaderValue = HeaderValue::from_static(
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
+     connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+);
 
 /// Plays British Squares games with a browser, on this machine only.
 #[derive(Parser)]
@@ -34,7 +59,7 @@ struct Cli {
     #[arg(long, default_value_t = 8080)]
     port: u16,
 
-    /// The directory of the built page.
+    /// The directory of the built page. The browser can read every file in it.
     #[arg(long, value_name = "DIR", default_value = "ui/dist")]
     ui: PathBuf,
 
@@ -120,6 +145,15 @@ async fn run(cli: Cli) -> Result<(), String> {
     let app = Router::new()
         .route("/ws", get(connection::connect))
         .fallback_service(ServeDir::new(cli.ui))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            CONTENT_SECURITY_POLICY,
+        ))
+        // Do not guess that a file is a script when its type says otherwise.
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
         .with_state(Arc::new(settings));
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, cli.port))
         .await

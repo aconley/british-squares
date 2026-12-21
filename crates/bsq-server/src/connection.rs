@@ -12,6 +12,10 @@ use bsq_core::Rules;
 use crate::message::{AsString, ClientMessage, GameState, ServerMessage, Variant};
 use crate::session::{Session, Settings};
 
+/// The longest message accepted, in bytes. A real one is far shorter, and a
+/// longer one closes the connection before it is all read into memory.
+const MAX_MESSAGE_SIZE: usize = 4096;
+
 /// Opens a WebSocket for the page that this server serves.
 ///
 /// Other machines cannot get this far: `main` listens on the loopback address,
@@ -27,6 +31,9 @@ pub async fn connect(
         let message = "pages from other sites may not connect";
         return (StatusCode::FORBIDDEN, message).into_response();
     }
+    let upgrade = upgrade
+        .max_message_size(MAX_MESSAGE_SIZE)
+        .max_frame_size(MAX_MESSAGE_SIZE);
     upgrade.on_upgrade(async move |socket| {
         // An error means the browser went away, which ends the game.
         let _ = serve(socket, &settings).await;

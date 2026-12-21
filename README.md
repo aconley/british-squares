@@ -4,7 +4,7 @@ British Squares engine in Rust: rules core, live alpha-beta search, and AlphaZer
 
 ## Play in the browser
 
-With Rust and a current [Node.js](https://nodejs.org) (22 or 24) installed:
+With Rust and a current [Node.js](https://nodejs.org) (24 or later, with npm 11.10 or later) installed:
 
 ```sh
 (cd ui && npm ci && npm run build)

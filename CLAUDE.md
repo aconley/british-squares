@@ -73,6 +73,20 @@ text. Use the GitHub username `aconley` and the noreply address
 - Keep topology-specific logic (plane vs torus) behind the rules/topology types,
   not scattered.
 
+## Security
+
+- `bsq-server` is for local play only: it listens on the loopback address and
+  has no option to change that.
+- Text from the browser never becomes part of a command or markup, and becomes
+  a file name only to find a static file inside the `--ui` directory. Parse
+  messages into types that hold only valid values where possible, and look names
+  up in a list. Only the command line can name a program to run.
+- Dependencies are locked. New versions must be at least a week old when they
+  are chosen (`.cargo/config.toml` and `ui/.npmrc`), and npm packages may not
+  run install scripts. Packages still run code when we build, so add one only if
+  writing the code ourselves would be unreasonable. GitHub's Dependabot alerts,
+  enabled in the repository settings, report known vulnerabilities on `main`.
+
 ## Learned from review
 
 (Add a line here whenever the maintainer's review establishes a new convention.)

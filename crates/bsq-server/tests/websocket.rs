@@ -2,7 +2,6 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-#[cfg(unix)]
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -36,6 +35,18 @@ impl Server {
             address: address.to_owned(),
             process,
         }
+    }
+
+    /// Requests `path` over HTTP, exactly as written, and returns the whole
+    /// response.
+    fn get(&self, path: &str) -> String {
+        let mut stream = TcpStream::connect(&self.address).unwrap();
+        let host = &self.address;
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
     }
 
     /// Connects and returns the browser's end and the `welcome` message.
@@ -116,6 +127,35 @@ fn human() -> Value {
 
 fn engine(name: &str) -> Value {
     json!({ "engine": name })
+}
+
+/// A directory holding a page, inside one that holds a file which must not be
+/// served. Deleted on drop.
+struct TestPage {
+    parent: PathBuf,
+}
+
+impl TestPage {
+    /// Writes the files; `test` keeps those of parallel tests apart.
+    fn new(test: &str) -> Self {
+        let name = format!("bsq-server-page-{test}-{}", std::process::id());
+        let parent = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(parent.join("ui")).unwrap();
+        std::fs::write(parent.join("ui/index.html"), "<title>A page</title>").unwrap();
+        std::fs::write(parent.join("secret.txt"), "secret").unwrap();
+        Self { parent }
+    }
+
+    /// Starts a server for the page.
+    fn serve(&self) -> Server {
+        Server::start(&["--ui", self.parent.join("ui").to_str().unwrap()])
+    }
+}
+
+impl Drop for TestPage {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.parent);
+    }
 }
 
 /// An engine written as a shell script: it answers `choose` by running
@@ -443,24 +483,92 @@ fn each_connection_has_its_own_game() {
 
 #[test]
 fn the_page_is_served_from_the_ui_directory() {
-    let directory = std::env::temp_dir().join(format!("bsq-server-ui-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("index.html"), "<title>A page</title>").unwrap();
-    let server = Server::start(&["--ui", directory.to_str().unwrap()]);
-
-    let mut stream = TcpStream::connect(&server.address).unwrap();
-    write!(
-        stream,
-        "GET / HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
-        server.address
-    )
-    .unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
+    let page = TestPage::new("served");
+    let response = page.serve().get("/");
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains("content-type: text/html"), "{response}");
     assert!(response.ends_with("<title>A page</title>"), "{response}");
-    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn the_page_may_not_load_anything_from_elsewhere() {
+    let page = TestPage::new("policy");
+    let response = page.serve().get("/");
+    assert!(
+        response.contains("content-security-policy: default-src 'none'; script-src 'self';"),
+        "{response}"
+    );
+    assert!(response.contains("x-content-type-options: nosniff"));
+}
+
+#[test]
+fn files_outside_the_ui_directory_are_not_served() {
+    let page = TestPage::new("outside");
+    let server = page.serve();
+    for path in [
+        "/../secret.txt",
+        "/%2e%2e/secret.txt",
+        "/..%2fsecret.txt",
+        "/..%5csecret.txt",
+        "/x/../../secret.txt",
+        "//etc/passwd",
+        "/%2fetc%2fpasswd",
+    ] {
+        let response = server.get(path);
+        assert!(response.starts_with("HTTP/1.1 404"), "{path}: {response}");
+    }
+}
+
+#[test]
+fn the_browser_cannot_choose_a_program_to_run() {
+    let trace = std::env::temp_dir().join(format!("bsq-server-trace-{}", std::process::id()));
+    let touch = format!("touch {}", trace.display());
+    let server = Server::start(&["--engine", "fixed=greedy:0"]);
+    let (mut browser, _) = server.connect();
+    for name in [
+        // How an engine is given on the command line, but not by its name.
+        format!("cmd:{touch}"),
+        format!("fixed=cmd:{touch}"),
+        "greedy:0".to_owned(),
+        // Attempts to have a shell run something.
+        format!("greedy; {touch}"),
+        format!("$({touch})"),
+        format!("`{touch}`"),
+        format!("greedy\n{touch}"),
+        String::new(),
+    ] {
+        let reply = browser.new_game("plane", engine(&name), engine(&name));
+        assert_eq!(reply["type"], "error", "{name:?}: {reply}");
+    }
+    assert!(!trace.exists());
+}
+
+#[test]
+fn garbage_is_answered_with_an_error() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    let nested = "[".repeat(4000);
+    for text in ["", "null", "[]", "{", "\u{0}", "quit", &nested] {
+        browser.socket.send(Message::text(text)).unwrap();
+        assert_eq!(browser.receive()["type"], "error", "{text:?}");
+    }
+    let state = browser.new_game("plane", human(), human());
+    assert_eq!(state["type"], "state");
+}
+
+#[test]
+fn an_oversized_message_closes_only_its_own_connection() {
+    let server = Server::start(&[]);
+    let (mut attacker, _) = server.connect();
+    let (mut other, _) = server.connect();
+    attacker
+        .socket
+        .send(Message::text("x".repeat(4097)))
+        .unwrap();
+    while let Ok(message) = attacker.socket.read() {
+        assert!(message.is_close(), "{message}");
+    }
+    assert_eq!(other.new_game("plane", human(), human())["type"], "state");
 }
 
 #[test]
