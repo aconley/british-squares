@@ -84,3 +84,9 @@ text. Use the GitHub username `aconley` and the noreply address
 - Prefer a property-test framework (`proptest`) over hand-rolled sample sets.
 - After addressing review comments, reply on each GitHub comment with what
   changed.
+- GitHub comments are posted with the maintainer's token, so start each one
+  with "🤖 **Claude:**" to show it is an agent's reply.
+- Test names say what is tested (`greedy_passes_when_no_placement_is_legal`),
+  not `it_...`; split a test that checks several unrelated things.
+- Fallible interfaces return errors rather than panicking (e.g. `Player`
+  returns `Result<Option<Move>, PlayerError>`).
