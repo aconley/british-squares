@@ -93,6 +93,45 @@ impl Bitboard {
         self.0 == 0
     }
 
+    /// The set with every column moved `by` places to the right, where the
+    /// rightmost columns wrap around to the left edge: a square in column `c`
+    /// (counted from zero at `a`) moves to column `(c + by) % 5`. Rows stay
+    /// put. `by` must be less than 5.
+    ///
+    /// Each row is five consecutive bits, and we want to rotate those five
+    /// bits within every row at once. The squares in the leftmost `5 - by`
+    /// columns move up `by` bits, which stays inside their row. The squares
+    /// in the other `by` columns would overflow into the next row, so instead
+    /// they move down `5 - by` bits, to the start of their own row. Two masks
+    /// pick out the two groups; shifting each group and combining them rotates
+    /// all five rows together.
+    ///
+    /// ```text
+    /// a b c d e     a b c d e
+    /// 1 . . 1 .  -> . 1 . . 1     by 1: a moves to b, d to e
+    /// . . . . 1     1 . . . .     by 1: e wraps around to a
+    /// ```
+    #[inline]
+    pub(crate) const fn cycle_columns(self, by: usize) -> Self {
+        let staying = LEFT_COLUMNS[Square::SIDE - by];
+        let wrapping = Self::FULL.0 & !staying;
+        Self(((self.0 & staying) << by) | ((self.0 & wrapping) >> (Square::SIDE - by)))
+    }
+
+    /// The set with every row moved up `by` places, where the top rows wrap
+    /// around to the bottom: a square in row `r` (counted from zero at row 1)
+    /// moves to row `(r + by) % 5`. Columns stay put. `by` must be less than
+    /// 5.
+    ///
+    /// A row is five consecutive bits, so moving up `by` rows is moving up
+    /// `5 * by` bits; the bits that would fall off the top of the 25-bit
+    /// board come back in at the bottom. That is a rotation of the 25 bits.
+    #[inline]
+    pub(crate) const fn cycle_rows(self, by: usize) -> Self {
+        let up = Square::SIDE * by;
+        Self(((self.0 << up) | (self.0 >> (Square::COUNT - up))) & Self::FULL.0)
+    }
+
     /// The squares in either set; the `|` operator, usable in `const` code.
     pub(crate) const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -112,6 +151,31 @@ impl Bitboard {
         SquareIter(self)
     }
 }
+
+/// `LEFT_COLUMNS[n]` is the squares in the leftmost `n` columns, `a` onward,
+/// for `n` from 0 to 5.
+///
+/// Column `a` has one bit per row, and rows are five bits apart. Multiplying
+/// it by the `n` ones `0b11..1` places a copy of those ones in each row; with
+/// at most five ones, the copies never overlap or carry into the next row. (A
+/// table is a little faster than doing this multiplication each time.)
+const LEFT_COLUMNS: [u32; Square::SIDE + 1] = {
+    // `while`, not `for`, throughout: `for` loops are not allowed in const
+    // contexts.
+    let mut column_a = 0;
+    let mut row = 0;
+    while row < Square::SIDE {
+        column_a |= Bitboard::from_square(Square::from_col_row(0, row).unwrap()).0;
+        row += 1;
+    }
+    let mut table = [0; Square::SIDE + 1];
+    let mut n = 0;
+    while n <= Square::SIDE {
+        table[n] = ((1 << n) - 1) * column_a;
+        n += 1;
+    }
+    table
+};
 
 /// Union.
 impl BitOr for Bitboard {
@@ -326,6 +390,14 @@ mod tests {
         assert_eq!(squares.len(), 0);
         assert_eq!(squares.next(), None);
         assert_eq!(squares.next(), None);
+    }
+
+    #[test]
+    fn left_columns_hold_whole_columns() {
+        for (n, &columns) in LEFT_COLUMNS.iter().enumerate() {
+            let expected = Bitboard::from_squares(Square::all().filter(|square| square.col() < n));
+            assert_eq!(columns, expected.bits(), "n = {n}");
+        }
     }
 
     #[test]

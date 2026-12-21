@@ -157,5 +157,6 @@ A TypeScript web app connects over a WebSocket to a small local server, and that
 
 - Repository: aconley/british-squares (private, MIT), developed with jj, one PR per planned commit.
 - Heuristic evaluation for the alpha-beta engine: start simple and tune it in stage 5.
+- British Donuts komi is 0 in the code until the oracle gives the fair value.
 - Komi range for self-play: ±4 around the fair value is a starting guess.
 - Python environment and GPU for training: to settle before stage 6.
