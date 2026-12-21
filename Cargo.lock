@@ -24,6 +24,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bsq-engine"
+version = "0.1.0"
+dependencies = [
+ "bsq-core",
+ "bsq-players",
+ "bsq-protocol",
+]
+
+[[package]]
 name = "bsq-players"
 version = "0.1.0"
 dependencies = [

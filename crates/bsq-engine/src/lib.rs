@@ -1,0 +1,455 @@
+//! The engine side of the British Squares protocol: reads commands, wraps any
+//! [`Player`], and writes replies. See the
+//! [`bsq_protocol`] crate documentation for the protocol itself.
+//!
+//! The loop is generic over its input and output so that it can be tested
+//! without a process; the `bsq-engine` binary connects it to stdin and stdout.
+
+use std::io::{self, BufRead, Write};
+use std::ops::ControlFlow;
+
+use bsq_core::{Move, Rules, Side, display_board};
+use bsq_players::{Game, Player, PlayerError, SearchLimits};
+use bsq_protocol::{ChooseLimits, Command, ErrorKind, PROTOCOL_VERSION, Reply};
+
+/// Serves the protocol until `quit` or the end of `input`, answering on
+/// `output`, which is flushed after every reply.
+///
+/// The game starts as British Squares (plane, komi 2) and `player` is told
+/// about each new game. Blank lines are ignored without a reply, so a
+/// controller may use them as separators.
+///
+/// `choose` does not play the move it chooses: the controller sends it back
+/// as a `play` command, as in UCI. If the player resigns, `choose` answers
+/// `resign`. If the player fails, or misbehaves by choosing an illegal move
+/// or no move while the game goes on, `choose` answers `error failed` with
+/// the reason. A failure when the player is told about a new game (on
+/// `rules`, `newgame` or `position`) is deferred: that command answers `ok`
+/// and the next `choose` reports it, unless a later new game succeeds first.
+/// Errors returned are I/O errors on `input` or `output`; protocol mistakes
+/// by the controller get `error` replies instead.
+pub fn run<P: Player + ?Sized>(
+    player: &mut P,
+    input: impl BufRead,
+    output: impl Write,
+) -> io::Result<()> {
+    Engine::new(player).serve(input, output)
+}
+
+struct Engine<'a, P: Player + ?Sized> {
+    player: &'a mut P,
+    game: Game,
+    /// What the player answered when told about the current game; a failure
+    /// here is reported by the next `choose`.
+    setup: Result<(), PlayerError>,
+}
+
+impl<'a, P: Player + ?Sized> Engine<'a, P> {
+    fn new(player: &'a mut P) -> Self {
+        let setup = player.new_game(Rules::BRITISH_SQUARES);
+        Self {
+            player,
+            game: Game::new(Rules::BRITISH_SQUARES),
+            setup,
+        }
+    }
+
+    fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+        // Read bytes, not `lines()`, so that invalid UTF-8 is a protocol error
+        // to answer rather than an I/O error that ends the engine.
+        let mut buffer = Vec::new();
+        loop {
+            buffer.clear();
+            if input.read_until(b'\n', &mut buffer)? == 0 {
+                break;
+            }
+            let Ok(line) = std::str::from_utf8(&buffer) else {
+                writeln!(output, "error syntax not utf-8")?;
+                output.flush()?;
+                continue;
+            };
+            let line = line.trim_end_matches(['\r', '\n']);
+            if line.trim().is_empty() {
+                continue;
+            }
+            let flow = match Command::parse(line) {
+                Ok(command) => self.handle(command, &mut output)?,
+                Err(error) => {
+                    writeln!(output, "{}", error.to_reply())?;
+                    ControlFlow::Continue(())
+                }
+            };
+            output.flush()?;
+            if flow.is_break() {
+                break;
+            }
+        }
+        output.flush()
+    }
+
+    /// Replaces the game with `game` and tells the player about it.
+    fn start(&mut self, game: Game) {
+        self.setup = self.player.new_game(game.rules());
+        self.game = game;
+    }
+
+    /// Answers one parsed command, writing any progress lines and then
+    /// exactly one terminal reply line, except for `quit`, which gets no
+    /// reply. Returns [`ControlFlow::Break`] after `quit`, so that the caller
+    /// stops serving. A failing command leaves the game as it was.
+    fn handle(&mut self, command: Command, out: &mut impl Write) -> io::Result<ControlFlow<()>> {
+        let written = match command {
+            Command::Protocol { version } if version == PROTOCOL_VERSION => {
+                writeln!(out, "{}", Reply::Protocol { version })
+            }
+            Command::Protocol { version } => error(
+                out,
+                ErrorKind::Version,
+                format!("unsupported version {version}; this engine speaks {PROTOCOL_VERSION}"),
+            ),
+            Command::Rules(rules) => {
+                self.start(Game::new(rules));
+                writeln!(out, "{}", Reply::Ok)
+            }
+            Command::NewGame => {
+                self.start(Game::new(self.game.rules()));
+                writeln!(out, "{}", Reply::Ok)
+            }
+            Command::Position { moves } => match Game::from_moves(self.game.rules(), moves) {
+                Ok(game) => {
+                    self.start(game);
+                    writeln!(out, "{}", Reply::Ok)
+                }
+                Err(illegal) => error(out, ErrorKind::Illegal, illegal.0.to_string()),
+            },
+            Command::Play(_) if self.game.is_over() => {
+                error(out, ErrorKind::GameOver, "the game is over")
+            }
+            Command::Play(mv) => match self.game.play(mv) {
+                Ok(()) => writeln!(out, "{}", Reply::Ok),
+                Err(illegal) => error(out, ErrorKind::Illegal, illegal.0.to_string()),
+            },
+            Command::Choose(_) if self.game.is_over() => {
+                error(out, ErrorKind::GameOver, "the game is over")
+            }
+            Command::Choose(limits) => {
+                let choice = self
+                    .setup
+                    .clone()
+                    .and_then(|()| self.player.choose_move(&self.game, &search_limits(limits)));
+                match choice {
+                    Ok(Some(mv)) if self.game.position().is_legal(mv) => {
+                        writeln!(out, "{}", Reply::BestMove(mv))
+                    }
+                    // The rest are player bugs or breakdowns.
+                    Ok(Some(mv)) => {
+                        error(out, ErrorKind::Failed, format!("chose illegal move {mv}"))
+                    }
+                    Ok(None) => error(
+                        out,
+                        ErrorKind::Failed,
+                        "chose no move although the game is not over",
+                    ),
+                    Err(PlayerError::Resigned) => writeln!(out, "{}", Reply::Resign),
+                    Err(PlayerError::Failed(reason)) => {
+                        error(out, ErrorKind::Failed, reason.replace(['\r', '\n'], " "))
+                    }
+                }
+            }
+            Command::Eval => error(out, ErrorKind::Unsupported, "this player cannot evaluate"),
+            Command::Legal => writeln!(out, "{}", Reply::Legal(self.legal_moves())),
+            Command::Show => {
+                let position = self.game.position();
+                let board =
+                    display_board(position.pieces(Side::First), position.pieces(Side::Second));
+                for row in board.to_string().lines() {
+                    writeln!(out, "{}", Reply::Board(row.to_owned()))?;
+                }
+                writeln!(out, "{}", Reply::Ok)
+            }
+            Command::Quit => return Ok(ControlFlow::Break(())),
+        };
+        written.map(|()| ControlFlow::Continue(()))
+    }
+
+    /// The legal placements, or a pass when there are none and the game goes
+    /// on, or nothing when the game is over.
+    fn legal_moves(&self) -> Vec<Move> {
+        let position = self.game.position();
+        let mut moves: Vec<Move> = position
+            .legal_placements()
+            .iter()
+            .map(Move::Place)
+            .collect();
+        if moves.is_empty() && position.is_legal(Move::Pass) {
+            moves.push(Move::Pass);
+        }
+        moves
+    }
+}
+
+fn search_limits(limits: ChooseLimits) -> SearchLimits {
+    SearchLimits {
+        move_time: limits.move_time,
+        depth: limits.depth,
+    }
+}
+
+fn error(out: &mut impl Write, kind: ErrorKind, detail: impl Into<String>) -> io::Result<()> {
+    let reply = Reply::Error {
+        kind,
+        detail: Some(detail.into()),
+    };
+    writeln!(out, "{reply}")
+}
+
+#[cfg(test)]
+mod tests {
+    use bsq_players::GreedyPlayer;
+
+    use super::*;
+
+    /// Runs `script` through an engine with a greedy player and returns its
+    /// output lines.
+    fn session(script: &str) -> Vec<String> {
+        let mut output = Vec::new();
+        run(&mut GreedyPlayer::new(0), script.as_bytes(), &mut output).unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn a_scripted_session() {
+        let replies = session(
+            "protocol 1\n\
+             rules topology=torus komi=2\n\
+             position moves c2 b4\n\
+             play d4\n\
+             play d4\n\
+             legal\n\
+             show\n\
+             choose movetime 10\n\
+             quit\n\
+             legal\n",
+        );
+        assert_eq!(replies[..4], ["protocol 1", "ok", "ok", "ok"]);
+        assert!(replies[4].starts_with("error illegal"), "{}", replies[4]);
+        assert!(replies[5].starts_with("legal "), "{}", replies[5]);
+        assert_eq!(
+            replies[6..13],
+            [
+                "board 5 . . . . .",
+                "board 4 . O . X .",
+                "board 3 . . . . .",
+                "board 2 . . X . .",
+                "board 1 . . . . .",
+                "board   a b c d e",
+                "ok",
+            ]
+        );
+        assert!(replies[13].starts_with("bestmove "), "{}", replies[13]);
+        // Nothing follows `quit`, not even a reply to it.
+        assert_eq!(replies.len(), 14);
+    }
+
+    #[test]
+    fn defaults_to_british_squares_and_rules_resets_the_game() {
+        // The plane forbids the center as a first move; the torus does not.
+        assert!(session("play c3\n")[0].starts_with("error illegal"));
+        assert_eq!(
+            session("rules topology=torus komi=2\nplay c3\n"),
+            ["ok", "ok"]
+        );
+        // `rules` discards the position; `newgame` keeps the rules.
+        assert_eq!(
+            session("play a1\nrules topology=torus komi=2\nplay a1\n"),
+            ["ok", "ok", "ok"]
+        );
+        assert_eq!(
+            session("rules topology=torus komi=2\nplay a1\nnewgame\nplay c3\n"),
+            ["ok", "ok", "ok", "ok"]
+        );
+    }
+
+    #[test]
+    fn a_bad_position_leaves_the_game_unchanged() {
+        let replies = session("position moves a1 e5\nplay b1\nposition moves a1 a1\nplay e5\n");
+        assert_eq!(replies[..2], ["ok", "ok"]);
+        assert!(replies[2].starts_with("error illegal"));
+        // The game is still a1 e5 b1, so e5 is taken.
+        assert!(replies[3].starts_with("error illegal"));
+    }
+
+    #[test]
+    fn choose_does_not_play_and_a_finished_game_reports_game_over() {
+        let replies = session("choose\nlegal\nchoose\nlegal\n");
+        assert!(replies[0].starts_with("bestmove "));
+        // `choose` did not move: still 24 legal first moves (no center).
+        assert_eq!(replies[1].split(' ').count(), 25);
+        assert!(replies[2].starts_with("bestmove "));
+        // Play a whole game, then check what a finished game answers.
+        let mut script = String::new();
+        let mut game = Game::new(Rules::BRITISH_SQUARES);
+        let mut player = GreedyPlayer::new(1);
+        while let Some(mv) = player.choose_move(&game, &SearchLimits::default()).unwrap() {
+            script.push_str(&format!("play {mv}\n"));
+            game.play(mv).unwrap();
+        }
+        script.push_str("choose\nplay a1\nlegal\neval\n");
+        let replies = session(&script);
+        let tail = &replies[replies.len() - 4..];
+        assert!(tail[0].starts_with("error game-over"), "{tail:?}");
+        assert!(tail[1].starts_with("error game-over"), "{tail:?}");
+        assert_eq!(tail[2], "legal");
+        assert!(tail[3].starts_with("error unsupported"), "{tail:?}");
+    }
+
+    /// A player that misbehaves in a chosen way: its first
+    /// `new_game_failures` calls to `new_game` fail, and `choose_move`
+    /// always returns `choice`.
+    struct MisbehavingPlayer {
+        new_game_failures: usize,
+        choice: Result<Option<Move>, PlayerError>,
+    }
+
+    impl MisbehavingPlayer {
+        fn choosing(choice: Result<Option<Move>, PlayerError>) -> Self {
+            Self {
+                new_game_failures: 0,
+                choice,
+            }
+        }
+    }
+
+    impl Player for MisbehavingPlayer {
+        fn name(&self) -> &str {
+            "misbehaving"
+        }
+
+        fn new_game(&mut self, _rules: Rules) -> Result<(), PlayerError> {
+            if self.new_game_failures == 0 {
+                return Ok(());
+            }
+            self.new_game_failures -= 1;
+            Err(PlayerError::Failed("no table".into()))
+        }
+
+        fn choose_move(
+            &mut self,
+            _game: &Game,
+            _limits: &SearchLimits,
+        ) -> Result<Option<Move>, PlayerError> {
+            self.choice.clone()
+        }
+    }
+
+    fn misbehaving_session(mut player: MisbehavingPlayer, script: &str) -> String {
+        let mut output = Vec::new();
+        run(&mut player, script.as_bytes(), &mut output).unwrap();
+        String::from_utf8(output).unwrap()
+    }
+
+    #[test]
+    fn a_resigning_player_answers_resign_and_the_session_goes_on() {
+        let player = MisbehavingPlayer::choosing(Err(PlayerError::Resigned));
+        assert_eq!(
+            misbehaving_session(player, "choose\nplay a1\n"),
+            "resign\nok\n"
+        );
+    }
+
+    #[test]
+    fn a_failing_player_gets_error_failed_on_one_line() {
+        let player = MisbehavingPlayer::choosing(Err(PlayerError::Failed("out of\nmemory".into())));
+        assert_eq!(
+            misbehaving_session(player, "choose\n"),
+            "error failed out of memory\n"
+        );
+    }
+
+    #[test]
+    fn an_illegal_choice_is_a_player_failure() {
+        // The center is not a legal first move on the plane.
+        let center: Move = "c3".parse().unwrap();
+        let player = MisbehavingPlayer::choosing(Ok(Some(center)));
+        assert_eq!(
+            misbehaving_session(player, "choose\nlegal\n")
+                .lines()
+                .next(),
+            Some("error failed chose illegal move c3")
+        );
+        // A pass while placements remain.
+        let player = MisbehavingPlayer::choosing(Ok(Some(Move::Pass)));
+        assert_eq!(
+            misbehaving_session(player, "choose\n"),
+            "error failed chose illegal move pass\n"
+        );
+    }
+
+    #[test]
+    fn no_choice_while_the_game_goes_on_is_a_player_failure() {
+        let player = MisbehavingPlayer::choosing(Ok(None));
+        assert_eq!(
+            misbehaving_session(player, "choose\n"),
+            "error failed chose no move although the game is not over\n"
+        );
+    }
+
+    #[test]
+    fn a_failed_new_game_is_reported_by_the_next_choose() {
+        let player = MisbehavingPlayer {
+            new_game_failures: 2,
+            choice: Ok(Some(Move::Pass)),
+        };
+        // The engine's first game and `rules` both fail: `rules` still
+        // answers ok, and the failure surfaces at `choose`.
+        assert_eq!(
+            misbehaving_session(player, "rules topology=torus komi=2\nchoose\n"),
+            "ok\nerror failed no table\n"
+        );
+    }
+
+    #[test]
+    fn a_later_new_game_clears_a_deferred_failure() {
+        let a1: Move = "a1".parse().unwrap();
+        let player = MisbehavingPlayer {
+            new_game_failures: 1,
+            choice: Ok(Some(a1)),
+        };
+        assert_eq!(
+            misbehaving_session(player, "choose\nnewgame\nchoose\n"),
+            "error failed no table\nok\nbestmove a1\n"
+        );
+    }
+
+    #[test]
+    fn invalid_utf8_is_answered_and_the_session_goes_on() {
+        let mut output = Vec::new();
+        run(
+            &mut GreedyPlayer::new(0),
+            &b"\xff\xfe play a1\nnewgame\n"[..],
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "error syntax not utf-8\nok\n"
+        );
+    }
+
+    #[test]
+    fn errors_blank_lines_crlf_and_eof() {
+        let replies = session("\n   \nfrobnicate\r\nplay\r\nprotocol 2\r\nnewgame\r\n");
+        assert!(replies[0].starts_with("error unknown-command"));
+        assert!(replies[1].starts_with("error syntax"));
+        assert_eq!(
+            replies[2],
+            "error version unsupported version 2; this engine speaks 1"
+        );
+        assert_eq!(replies[3], "ok");
+        assert_eq!(replies.len(), 4);
+    }
+}

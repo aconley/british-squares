@@ -27,6 +27,10 @@
 //! | `show` | Draw the board as text |
 //! | `quit` | Exit; no reply |
 //!
+//! `choose` only chooses: it does not play the move, so the controller sends the
+//! `bestmove` back as `play` (as in UCI). An engine ignores blank lines
+//! without replying, so a controller may use them as separators.
+//!
 //! The center rule is not a command key: it follows from the topology.
 //!
 //! Before any `rules` command an engine plays British Squares: the plane with
