@@ -6,7 +6,10 @@ commit from its Commit plan.
 ## Workflow
 
 - Version control is jj (colocated). One PR per planned commit; amend that
-  commit for review fixes. Never merge; the maintainer merges.
+  commit for review fixes. The maintainer merges; merge only when the
+  maintainer asks. To land a whole stack, make it linear on `main`, point every
+  PR at `main`, then fast-forward `main` to the top commit: GitHub marks each PR
+  merged and no merge commits are created.
 - Implementation defaults to Sonnet, with Opus for complex commits.
 - Target 200-400 lines of non-test code per commit, but logical cohesion beats
   hitting the range.
@@ -90,3 +93,7 @@ text. Use the GitHub username `aconley` and the noreply address
   not `it_...`; split a test that checks several unrelated things.
 - Fallible interfaces return errors rather than panicking (e.g. `Player`
   returns `Result<Option<Move>, PlayerError>`).
+- A stacked PR merged into a base branch that was already merged lands on a
+  dead branch, not `main`. Before the maintainer merges, check each PR's base
+  is `main` or an open PR's branch.
+- Command-line parsing uses `clap`'s derive API in every binary.
