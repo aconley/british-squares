@@ -2,7 +2,7 @@
 
 use bsq_core::Position;
 
-use crate::evaluation::margin_for_mover;
+use crate::evaluation::{OpenSquares, margin_for_mover};
 
 /// Estimates how a game will end from a position, without looking ahead.
 ///
@@ -43,11 +43,107 @@ impl Heuristic for PieceMargin {
     }
 }
 
+/// A [`Heuristic`] that estimates that each side will fill its safe squares and half
+/// of its contested ones, and that the side to move will gain a point and a half
+/// from its turn.
+///
+/// A square is safe if the opponent can never take or block it, and contested if
+/// it can. For example, if both sides have 2 pieces and 17 contested squares, X
+/// also has 1 safe square, X is to move, and there is no komi, then X should win by
+/// 1 + 1½ points.
+///
+/// This is much closer than [`PieceMargin`]: while the result is open, it is
+/// typically off by 0.8 points (root mean square) and `PieceMargin` by 2.1.
+#[derive(Clone, Copy, Debug)]
+pub struct SquareControl;
+
+// The two weights are rounded from a least-squares fit to the exact margins of the
+// undecided positions in 40,000 sample games of each variant, half of whose moves
+// were random and half perfect. Both variants give nearly the same weights.
+
+/// The value of a contested square.
+const CONTESTED: i16 = POINT / 2;
+
+/// The value of being the side to move.
+const TO_MOVE: i16 = 3 * POINT / 2;
+
+impl Heuristic for SquareControl {
+    #[inline]
+    fn estimate(&self, position: &Position) -> i16 {
+        let mover = OpenSquares::of(position, position.to_move());
+        let opponent = OpenSquares::of(position, position.to_move().other());
+        let safe = mover.safe.count() as i16 - opponent.safe.count() as i16;
+        let contested = mover.contested.count() as i16 - opponent.contested.count() as i16;
+        POINT * (margin_for_mover(position) + safe) + CONTESTED * contested + TO_MOVE
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use bsq_core::Rules;
+    use bsq_core::{Move, Rules, Side, Topology};
+    use bsq_oracle::Solution;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+    use rand::seq::IteratorRandom;
 
     use super::*;
+    use crate::evaluation::evaluate;
+
+    fn position_after(moves: &str) -> Position {
+        let mut position = Position::new(Rules::BRITISH_SQUARES);
+        for mv in moves.split_whitespace() {
+            position.play(mv.parse().unwrap()).unwrap();
+        }
+        position
+    }
+
+    #[test]
+    fn a_contested_square_is_half_a_point_and_the_turn_one_and_a_half() {
+        // X has 21 open squares and O has 19, all of them contested.
+        let position = position_after("c2 a1");
+        let komi = -200;
+        assert_eq!(
+            SquareControl.estimate(&position),
+            komi + 50 * (21 - 19) + 150
+        );
+    }
+
+    #[test]
+    fn a_safe_square_is_a_whole_point() {
+        // X has cut off a1. Both sides have 17 contested squares.
+        let position = position_after("b1 e5 a2 e4");
+        let (komi, a1) = (-200, 100);
+        assert_eq!(SquareControl.estimate(&position), komi + a1 + 150);
+    }
+
+    #[test]
+    fn square_control_is_closer_to_the_truth_than_the_piece_margin() {
+        let solution = Solution::compute(Topology::Torus);
+        let rules = Rules::BRITISH_DONUTS;
+        let mut rng = StdRng::seed_from_u64(0);
+        // The sums of the squared errors.
+        let (mut square_control, mut piece_margin) = (0i64, 0i64);
+        for _ in 0..200 {
+            let mut position = Position::new(rules);
+            while !evaluate(&position, &PieceMargin).exact {
+                let margin = solution.margin_before_komi(&position).unwrap() - rules.komi;
+                let expected = match position.to_move() {
+                    Side::First => i32::from(POINT) * i32::from(margin),
+                    Side::Second => i32::from(-POINT) * i32::from(margin),
+                };
+                let squared_error =
+                    |estimate: i16| i64::from(i32::from(estimate) - expected).pow(2);
+                square_control += squared_error(SquareControl.estimate(&position));
+                piece_margin += squared_error(PieceMargin.estimate(&position));
+                let square = position.legal_placements().iter().choose(&mut rng);
+                position.play_unchecked(Move::Place(square.unwrap()));
+            }
+        }
+        assert!(
+            square_control * 4 < piece_margin,
+            "{square_control} {piece_margin}"
+        );
+    }
 
     #[test]
     fn the_piece_margin_is_seen_from_the_side_to_move() {

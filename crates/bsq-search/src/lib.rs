@@ -11,5 +11,5 @@ mod evaluation;
 mod heuristic;
 mod search;
 
-pub use heuristic::{Heuristic, POINT, PieceMargin};
+pub use heuristic::{Heuristic, POINT, PieceMargin, SquareControl};
 pub use search::{Score, SearchResult, search};

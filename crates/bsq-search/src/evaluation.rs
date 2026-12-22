@@ -57,14 +57,14 @@ impl Neg for Evaluation {
 }
 
 /// The open squares of one side. See the [module documentation](self).
-struct OpenSquares {
-    safe: Bitboard,
-    contested: Bitboard,
+pub(crate) struct OpenSquares {
+    pub(crate) safe: Bitboard,
+    pub(crate) contested: Bitboard,
 }
 
 impl OpenSquares {
     #[inline]
-    fn of(position: &Position, side: Side) -> Self {
+    pub(crate) fn of(position: &Position, side: Side) -> Self {
         let own = position.open_squares(side);
         let opponents = position.open_squares(side.other());
         // The opponent can interfere with a square by placing on it, if it is open

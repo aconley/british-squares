@@ -92,7 +92,7 @@ Six stages, each ending with something we can run or measure. Both variants go t
 
 ## Commit plan
 
-The work splits into 29 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
+The work splits into 30 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
 
 | # | Stage | Commit | What it contains | Est. lines |
 | --- | --- | --- | --- | --- |
@@ -113,18 +113,19 @@ The work splits into 29 commits. Each one is a single logical change, and most l
 | 15 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts default komi of +2 from its value | 300 |
 | 16 | Oracle | Perfect player | A `perfect` player for the engine, the referee and the browser UI, chosen explicitly; solves the variant when a game starts; among equally good moves prefers those after which most replies are mistakes, then picks at random from a seed | 200 |
 | 17 | Alpha-beta | Alpha-beta search | Fixed-depth negamax with alpha-beta that takes any `Heuristic`, tested with made-up ones; exact scores once neither side can affect the other; a piece count as the first heuristic | 250 |
-| 18 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
-| 19 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `choose` in the engine, difficulty levels; evaluation display and engine level in the UI, which had nothing to show before | 250 |
-| 20 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
-| 21 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
-| 22 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
-| 23 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
-| 24 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
-| 25 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
-| 26 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
-| 27 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
-| 28 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
-| 29 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
+| 18 | Alpha-beta | Square-control heuristic | A `Heuristic` that counts safe squares, other open squares and the turn, with weights fitted to the oracle | 100 |
+| 19 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
+| 20 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `choose` in the engine, difficulty levels; evaluation display and engine level in the UI, which had nothing to show before | 250 |
+| 21 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
+| 22 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
+| 23 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
+| 24 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
+| 25 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
+| 26 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
+| 27 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
+| 28 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
+| 29 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
+| 30 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
 ## AlphaZero design
 
@@ -154,7 +155,7 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 A TypeScript web app (React, built with Vite, board drawn in SVG) connects over a WebSocket to a small local server. The server owns the game: the browser sends actions and draws the whole state that comes back, so the rules exist only in Rust. Engines run natively in the server or as subprocesses, so neural-net inference stays native and fast.
 
 - First version (stage 2): a board for either variant, setting up a game (human or engine on each side, komi), and move history with undo.
-- With the alpha-beta engine (commit 19): engine level and an evaluation display.
+- With the alpha-beta engine (commit 20): engine level and an evaluation display.
 - Later: an analysis view that shows the oracle's value for every legal move, for learning and debugging.
 - Possible later: a Mac desktop app with Tauri, or the alpha-beta engine compiled to WASM so the page runs with no server.
 
