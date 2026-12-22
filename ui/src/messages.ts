@@ -58,7 +58,19 @@ export interface GameState {
   /** Where a human may place now; empty unless it is a human's turn. */
   legal: Square[];
   can_undo: boolean;
+  /**
+   * How the engine that just moved expects the game to end. `null` if an engine
+   * did not place the last piece, after an undo, or if the engine did not say.
+   */
+  evaluation: Evaluation | null;
   status: Status;
+}
+
+export interface Evaluation {
+  /** The expected final `margin`; not always a whole number. */
+  points: number;
+  /** Whether it is certain, and not an estimate. */
+  exact: boolean;
 }
 
 export type Status =

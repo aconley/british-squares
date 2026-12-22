@@ -5,8 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bsq_core::{Move, Rules};
-use bsq_players::{Game, Player, PlayerError, SearchLimits};
-use bsq_protocol::{ChooseLimits, Command, PROTOCOL_VERSION, Reply};
+use bsq_players::{Game, Player, PlayerError, Score, SearchLimits, SearchReport};
+use bsq_protocol::{ChooseLimits, Command, Info, PROTOCOL_VERSION, Reply};
 
 /// The least time an engine gets to answer `rules`, because it may first have to
 /// get ready for the variant, as the perfect player does by solving it.
@@ -37,6 +37,46 @@ pub(crate) struct SubprocessPlayer {
     replies: Receiver<Result<Reply, String>>,
     failure: Option<String>,
     reply_timeout: Duration,
+    /// What the engine said while it carried out the last command.
+    progress: Progress,
+}
+
+/// The latest `info` line of each kind, if there was one. The best line of play
+/// (`info pv`) is left out, since nothing uses it.
+#[derive(Debug, Default)]
+struct Progress {
+    depth: Option<u32>,
+    nodes: Option<u64>,
+    time: Option<Duration>,
+    score: Option<Score>,
+}
+
+impl Progress {
+    fn update(&mut self, info: Info) {
+        match info {
+            Info::Depth(depth) => self.depth = Some(depth),
+            Info::Nodes(nodes) => self.nodes = Some(nodes),
+            Info::Time(millis) => self.time = Some(Duration::from_millis(millis)),
+            Info::Score(score) => {
+                let (points, exact) = match score {
+                    bsq_protocol::Score::Exact(points) => (f32::from(points), true),
+                    bsq_protocol::Score::Estimate(points) => (points, false),
+                };
+                self.score = Some(Score { points, exact });
+            }
+            Info::Pv(_) => {}
+        }
+    }
+
+    /// The whole report, or `None` if any part of it is missing.
+    fn report(&self) -> Option<SearchReport> {
+        Some(SearchReport {
+            depth: self.depth?,
+            nodes: self.nodes?,
+            time: self.time?,
+            score: self.score?,
+        })
+    }
 }
 
 impl SubprocessPlayer {
@@ -78,6 +118,7 @@ impl SubprocessPlayer {
             replies,
             failure: None,
             reply_timeout,
+            progress: Progress::default(),
         };
         let version = Command::Protocol {
             version: PROTOCOL_VERSION,
@@ -94,13 +135,14 @@ impl SubprocessPlayer {
         }
     }
 
-    /// Sends `command` and returns the terminal reply, skipping progress
-    /// lines. Without a `timeout` it waits as long as the engine lives.
+    /// Sends `command` and returns the terminal reply, keeping what `info`
+    /// lines before it say in `progress`. Without a `timeout` it waits as long as the engine lives.
     fn exchange(
         &mut self,
         command: &Command,
         timeout: Option<Duration>,
     ) -> Result<Reply, PlayerError> {
+        self.progress = Progress::default();
         if let Some(failure) = &self.failure {
             return Err(PlayerError::Failed(failure.clone()));
         }
@@ -123,7 +165,8 @@ impl SubprocessPlayer {
             };
             match received {
                 Ok(Ok(reply)) if reply.is_terminal() => return Ok(reply),
-                Ok(Ok(_progress)) => {}
+                Ok(Ok(Reply::Info(info))) => self.progress.update(info),
+                Ok(Ok(_board)) => {}
                 Ok(Err(message)) => return Err(self.fail(message)),
                 Err(RecvTimeoutError::Timeout) => {
                     let limit = timeout.unwrap_or_default();
@@ -166,7 +209,7 @@ impl Player for SubprocessPlayer {
 
     /// Asks the engine for a move in `game`: sends the whole move list with
     /// `position moves`, then `choose` with `limits`, and waits for
-    /// `bestmove`. `info` lines are ignored. The move is not checked for
+    /// `bestmove`. The move is not checked for
     /// legality. A finished game gives `Ok(None)` without asking the engine.
     fn choose_move(
         &mut self,
@@ -174,6 +217,7 @@ impl Player for SubprocessPlayer {
         limits: &SearchLimits,
     ) -> Result<Option<Move>, PlayerError> {
         if game.is_over() {
+            self.progress = Progress::default();
             return Ok(None);
         }
         let position = Command::Position {
@@ -193,6 +237,12 @@ impl Player for SubprocessPlayer {
             Reply::Resign => Err(PlayerError::Resigned),
             other => Err(self.fail(format!("`choose` was answered with `{other}`"))),
         }
+    }
+
+    /// Needs the engine to send `info` lines with a depth, nodes, a time and a
+    /// score.
+    fn last_search(&self) -> Option<SearchReport> {
+        self.progress.report()
     }
 }
 

@@ -2,14 +2,17 @@ use std::time::Duration;
 
 use bsq_core::{Move, Rules};
 use bsq_oracle::PerfectPlayer;
-use bsq_players::{Game, GreedyPlayer, Player, PlayerError, RandomPlayer, SearchLimits};
+use bsq_players::{
+    Game, GreedyPlayer, Player, PlayerError, RandomPlayer, SearchLimits, SearchReport,
+};
+use bsq_search::{AlphaBetaPlayer, Level};
 
 use crate::subprocess::SubprocessPlayer;
 
 /// Builds a player from a command-line spec:
 ///
-/// - `random`, `greedy` or `perfect`, optionally with a seed as in `random:7`;
-///   without one, `default_seed` is used;
+/// - `random`, `greedy`, `easy`, `medium`, `hard` or `perfect`, optionally with a
+///   seed as in `random:7`; without one, `default_seed` is used;
 /// - `cmd:<command line>`, an engine subprocess. The line is split on
 ///   whitespace, so arguments cannot contain spaces or quotes.
 ///
@@ -47,10 +50,14 @@ pub fn player_from_spec(
     let player: Box<dyn Player> = match kind {
         "random" => Box::new(RandomPlayer::new(seed)),
         "greedy" => Box::new(GreedyPlayer::new(seed)),
+        "easy" => Box::new(AlphaBetaPlayer::new(Level::Easy, seed)),
+        "medium" => Box::new(AlphaBetaPlayer::new(Level::Medium, seed)),
+        "hard" => Box::new(AlphaBetaPlayer::new(Level::Hard, seed)),
         "perfect" => Box::new(PerfectPlayer::new(seed)),
         _ => {
             return Err(format!(
-                "unknown player {spec:?}: expected random, greedy, perfect or cmd:<command>"
+                "unknown player {spec:?}: expected random, greedy, easy, medium, hard, perfect \
+                 or cmd:<command>"
             ));
         }
     };
@@ -83,6 +90,10 @@ impl Player for SeededPlayer {
     ) -> Result<Option<Move>, PlayerError> {
         self.player.choose_move(game, limits)
     }
+
+    fn last_search(&self) -> Option<SearchReport> {
+        self.player.last_search()
+    }
 }
 
 #[cfg(test)]
@@ -99,6 +110,9 @@ mod tests {
             ("random:7", "random:7"),
             ("greedy:0", "greedy:0"),
             ("perfect:3", "perfect:3"),
+            ("easy", "easy:1"),
+            ("medium", "medium:1"),
+            ("hard:2", "hard:2"),
         ] {
             let player = player_from_spec(spec, 1, TIMEOUT).unwrap();
             assert_eq!(player.name(), name);
@@ -118,6 +132,14 @@ mod tests {
             first_move("random:7"),
             direct.choose_move(&game, &limits).unwrap()
         );
+    }
+
+    #[test]
+    fn a_built_in_player_that_searches_reports_what_it_found() {
+        let mut player = player_from_spec("easy", 0, TIMEOUT).unwrap();
+        let game = Game::new(Rules::BRITISH_SQUARES);
+        player.choose_move(&game, &SearchLimits::default()).unwrap();
+        assert!(player.last_search().is_some());
     }
 
     #[test]

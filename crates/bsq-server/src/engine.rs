@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bsq_core::{Move, Rules};
-use bsq_players::{Game, Player, PlayerError, SearchLimits};
+use bsq_players::{Game, Player, PlayerError, Score, SearchLimits};
 use bsq_referee::player_from_spec;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -41,12 +41,21 @@ struct Request {
     least_time: Duration,
 }
 
+/// What an engine chose.
+#[derive(Debug, PartialEq)]
+pub struct Choice {
+    /// The move, or `None` if the player returned none.
+    pub mv: Option<Move>,
+    /// How the engine expects the game to end, if it says so.
+    pub evaluation: Option<Score>,
+}
+
 /// An engine's answer to [`EngineThread::request_move`].
 pub struct Answer {
     /// The `revision` of the request.
     pub revision: u64,
-    /// What the player returned.
-    pub choice: Result<Option<Move>, PlayerError>,
+    /// What the player chose, or why it did not.
+    pub choice: Result<Choice, PlayerError>,
 }
 
 /// One engine playing one game on its own thread. Dropping this ends the
@@ -127,11 +136,14 @@ fn choose_move(
     build: impl FnOnce() -> Result<Box<dyn Player>, String>,
     game: &Game,
     limits: &SearchLimits,
-) -> Result<Option<Move>, PlayerError> {
+) -> Result<Choice, PlayerError> {
     let ready = player.take();
     let mut current = ready.unwrap_or_else(|| set_up(build, game.rules()))?;
     let (current, choice) = catch_crash(|| {
-        let choice = current.choose_move(game, limits);
+        let choice = current.choose_move(game, limits).map(|mv| Choice {
+            mv,
+            evaluation: current.last_search().map(|report| report.score),
+        });
         Ok((current, choice))
     })?;
     if !matches!(choice, Err(PlayerError::Failed(_))) {
@@ -189,7 +201,7 @@ mod tests {
             &game,
             &limits,
         );
-        assert!(matches!(choice, Ok(Some(_))));
+        assert!(matches!(choice, Ok(Choice { mv: Some(_), .. })));
     }
 
     #[test]
@@ -201,7 +213,7 @@ mod tests {
         let game = Game::new(Rules::BRITISH_SQUARES);
         let build = || panic!("the player is already set up");
         let choice = choose_move(&mut player, build, &game, &SearchLimits::default());
-        assert!(matches!(choice, Ok(Some(_))));
+        assert!(matches!(choice, Ok(Choice { mv: Some(_), .. })));
     }
 
     #[test]
@@ -216,6 +228,6 @@ mod tests {
             Err(PlayerError::Failed("no such engine".to_owned()))
         );
         let choice = choose_move(&mut player, build, &game, &limits);
-        assert!(matches!(choice, Ok(Some(_))));
+        assert!(matches!(choice, Ok(Choice { mv: Some(_), .. })));
     }
 }

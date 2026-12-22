@@ -58,22 +58,12 @@
 //! also keeps the best move found. Trying that move first when the position is
 //! searched again leads to earlier cutoffs.
 
-use bsq_core::{Move, Position, PositionKey, Rules, Side, Square};
+use bsq_core::{Bitboard, Move, Position, PositionKey, Rules, Side, Square};
+use bsq_players::Score;
 
 use crate::evaluation::{Evaluation, evaluate};
 use crate::table::{Bound, Entry, Table};
 use crate::{Heuristic, POINT};
-
-/// A prediction of the final margin, in points after komi. Positive favors the
-/// first player.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Score {
-    /// The predicted margin.
-    pub points: f32,
-    /// Whether this is certain to be the result of perfect play, and not an
-    /// estimate.
-    pub exact: bool,
-}
 
 /// What a [`Searcher`] found.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,7 +83,7 @@ pub struct Searcher<H> {
     /// Every position in it is under `rules`, which its keys leave out.
     table: Table,
     rules: Rules,
-    /// See [`SearchResult::nodes`].
+    /// How many times any search so far looked at the moves of a position.
     nodes: u64,
 }
 
@@ -109,6 +99,11 @@ impl<H: Heuristic> Searcher<H> {
         }
     }
 
+    /// How many positions all searches so far have looked at.
+    pub(crate) fn nodes(&self) -> u64 {
+        self.nodes
+    }
+
     /// Finds the best move in `position` by looking at least `depth` plies (one
     /// side's turn each) ahead, and estimates the result where play is not
     /// decided by then. A `depth` of 0 counts as 1.
@@ -118,7 +113,7 @@ impl<H: Heuristic> Searcher<H> {
     /// Panics if `position` has other rules than this searcher.
     pub fn search(&mut self, position: &Position, depth: u32) -> SearchResult {
         assert_eq!(position.rules(), self.rules, "the searcher's rules");
-        self.nodes = 0;
+        let nodes_before = self.nodes;
         let estimate = evaluate(position, &self.heuristic);
         let (best_move, value) = if position.legal_placements().is_empty() {
             // The side to move has no open square, so the estimate is certain.
@@ -132,8 +127,34 @@ impl<H: Heuristic> Searcher<H> {
         SearchResult {
             best_move,
             score: score(value, position.to_move()),
-            nodes: self.nodes,
+            nodes: self.nodes - nodes_before,
         }
+    }
+
+    /// Finds the placements that look as good as the best one, under the same
+    /// conditions as [`search`](Self::search). If the score is exact, they are
+    /// certain to be as good, but some whose value is not yet certain may be
+    /// missing. There are none if the side to move has no legal
+    /// placement.
+    pub(crate) fn best_placements(&mut self, position: &Position, depth: u32) -> Bitboard {
+        let result = self.search(position, depth);
+        let best = centipoints(result.score, position.to_move());
+        let mut placements = Bitboard::EMPTY;
+        // Always include the move that the search chose: the table may know more
+        // about some positions than `depth` asks for, and then even that move can
+        // look worse here.
+        if let Some(Move::Place(square)) = result.best_move {
+            placements.insert(square);
+        }
+        for child in children(position, &self.heuristic) {
+            // A window this narrow only tells whether the child is worth `best`,
+            // which is much faster than finding out how much it is worth.
+            let value = -self.child_value(&child, depth.max(1) - 1, -best, 1 - best);
+            if value.centipoints >= best && (value.exact || !result.score.exact) {
+                placements.insert(child.square);
+            }
+        }
+        placements
     }
 
     /// Searches `position`, which must be in canonical form and have a legal
@@ -257,6 +278,16 @@ fn score(value: Evaluation, to_move: Side) -> Score {
     }
 }
 
+/// Undoes [`score`]: the value for the side to move, in hundredths of
+/// a point.
+fn centipoints(score: Score, to_move: Side) -> i16 {
+    let for_first = (score.points * f32::from(POINT)).round() as i16;
+    match to_move {
+        Side::First => for_first,
+        Side::Second => -for_first,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bsq_core::Topology;
@@ -373,6 +404,28 @@ mod tests {
         range
     }
 
+    /// Some moves here look as good as the best at this depth, but are not certain
+    /// to be, and lose a point.
+    #[test]
+    fn best_placements_leaves_out_moves_that_only_look_as_good_as_a_certain_one() {
+        let mut position = Position::new(Rules::BRITISH_DONUTS);
+        for square in "a4 c1 d3 d1 c4 a1 e3".split(' ') {
+            position.play_unchecked(Move::Place(square.parse().unwrap()));
+        }
+        let mut searcher = Searcher::new(position.rules(), SquareControl);
+        assert!(searcher.search(&position, 6).score.exact);
+        let placements = searcher.best_placements(&position, 6);
+        for square in placements.iter() {
+            let mut after = position;
+            after.play_unchecked(Move::Place(square));
+            assert_eq!(
+                DONUTS.margin_before_komi(&after),
+                DONUTS.margin_before_komi(&position),
+                "{square}"
+            );
+        }
+    }
+
     proptest! {
         #[test]
         fn an_exact_score_is_proven(seed in any::<u64>(), plies in 0..25usize, depth in 1..4u32) {
@@ -443,6 +496,62 @@ mod tests {
                     prop_assert_eq!(points, search(&position, depth, MadeUp { seed }).score.points);
                 }
             }
+        }
+
+        #[test]
+        fn best_placements_are_all_that_keep_the_margin(seed in any::<u64>(), plies in 0..25usize) {
+            let position = random_position(Rules::BRITISH_DONUTS, seed, plies);
+            let margin = DONUTS.margin_before_komi(&position);
+            let keep_margin = position.legal_placements().iter().filter(|&square| {
+                let mut after = position;
+                after.play_unchecked(Move::Place(square));
+                DONUTS.margin_before_komi(&after) == margin
+            });
+            let expected = Bitboard::from_squares(keep_margin);
+            let mut searcher = Searcher::new(position.rules(), SquareControl);
+            prop_assert_eq!(searcher.best_placements(&position, u32::MAX), expected);
+        }
+
+        #[test]
+        fn best_placements_keep_the_margin_when_the_score_is_exact(
+            seed in any::<u64>(),
+            plies in 0..25usize,
+            depth in 1..8u32,
+        ) {
+            let position = random_position(Rules::BRITISH_DONUTS, seed, plies);
+            let mut searcher = Searcher::new(position.rules(), SquareControl);
+            prop_assume!(searcher.search(&position, depth).score.exact);
+            for square in searcher.best_placements(&position, depth).iter() {
+                let mut after = position;
+                after.play_unchecked(Move::Place(square));
+                prop_assert_eq!(
+                    DONUTS.margin_before_komi(&after),
+                    DONUTS.margin_before_komi(&position),
+                    "{}", square
+                );
+            }
+        }
+
+        #[test]
+        fn best_placements_are_all_that_look_best_when_the_score_is_an_estimate(
+            seed in any::<u64>(),
+            plies in 6..25usize,
+            depth in 1..4u32,
+        ) {
+            let position = random_position(Rules::BRITISH_DONUTS, seed, plies);
+            let result = search(&position, depth, MadeUp { seed });
+            prop_assume!(!result.score.exact);
+            let looks_best = |square: &Square| {
+                let mut after = position;
+                after.play_unchecked(Move::Place(*square));
+                let value = -minimax(&after, depth - 1, &MadeUp { seed });
+                value.centipoints == centipoints(result.score, position.to_move())
+            };
+            let expected = Bitboard::from_squares(position.legal_placements().iter().filter(looks_best));
+            let mut searcher = Searcher::new(position.rules(), MadeUp { seed });
+            let placements = searcher.best_placements(&position, depth);
+            prop_assert_eq!(placements, expected);
+            prop_assert!(!placements.is_empty());
         }
 
         #[test]

@@ -115,7 +115,7 @@ The work splits into 30 commits. Each one is a single logical change, and most l
 | 17 | Alpha-beta | Alpha-beta search | Fixed-depth negamax with alpha-beta that takes any `Heuristic`, tested with made-up ones; exact scores once neither side can affect the other; a piece count as the first heuristic | 250 |
 | 18 | Alpha-beta | Square-control heuristic | A `Heuristic` that counts safe squares, other open squares and the turn, with weights fitted to the oracle | 100 |
 | 19 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, where the newest entry wins; best move from the table first, then by the heuristic. A full search from the empty board turns out to take only milliseconds | 300 |
-| 20 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `choose` in the engine, difficulty levels; evaluation display and engine level in the UI, which had nothing to show before | 250 |
+| 20 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, and `easy`, `medium` and `hard` players for the engine, the referee and the browser UI, which differ in how far ahead they look (1 ply, 5 plies, no limit); the UI shows how the engine expects the game to end | 300 |
 | 21 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
 | 22 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
 | 23 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |

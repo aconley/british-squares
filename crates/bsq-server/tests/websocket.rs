@@ -204,7 +204,7 @@ fn welcome_lists_the_engines_and_variants() {
         welcome,
         json!({
             "type": "welcome",
-            "engines": ["greedy", "random", "perfect", "fixed"],
+            "engines": ["easy", "medium", "hard", "greedy", "random", "perfect", "fixed"],
             "variants": [
                 {"topology": "plane", "default_komi": 2},
                 {"topology": "torus", "default_komi": 2},
@@ -234,6 +234,7 @@ fn the_state_describes_the_game() {
             "to_move": "first",
             "legal": null,
             "can_undo": true,
+            "evaluation": null,
             "status": {"kind": "human_turn"},
         })
     );
@@ -440,6 +441,55 @@ fn the_perfect_engine_plays_a_whole_game() {
     let state = browser.wait_for_engines(state);
     assert_eq!(state["status"]["kind"], "finished");
     assert_ne!(state["status"]["winner"], "first", "perfect lost");
+}
+
+#[test]
+fn the_state_has_the_evaluation_of_an_engine_that_searches() {
+    let server = Server::start(&["--pace", "0", "--movetime", "60000"]);
+    let (mut browser, _) = server.connect();
+    let state = browser.new_game("torus", engine("hard"), human());
+    assert_eq!(state["evaluation"], Value::Null);
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["evaluation"], json!({"points": 0.0, "exact": true}));
+    // The evaluation belongs to the engine's move, so it goes away after another.
+    let state = browser.play(state["legal"][0].as_str().unwrap());
+    assert_eq!(state["evaluation"], Value::Null);
+}
+
+#[test]
+fn an_undo_drops_the_evaluation() {
+    let server = Server::start(&["--pace", "0"]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("torus", human(), engine("easy"));
+    let state = browser.play("a1");
+    let state = browser.wait_for_engines(state);
+    assert_ne!(state["evaluation"], Value::Null);
+    assert_eq!(browser.undo()["evaluation"], Value::Null);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_external_engine_can_give_an_evaluation() {
+    let script = ScriptedEngine::new(
+        "evaluation",
+        "echo info depth 3; echo info nodes 10; echo info time 1; \
+         echo info score -0.5 est; echo bestmove a1",
+    );
+    let server = script.serve();
+    let (mut browser, _) = server.connect();
+    let state = browser.new_game("plane", engine("scripted"), human());
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["evaluation"], json!({"points": -0.5, "exact": false}));
+}
+
+#[test]
+fn an_engine_that_does_not_search_has_no_evaluation() {
+    let server = Server::start(&["--pace", "0"]);
+    let (mut browser, _) = server.connect();
+    let state = browser.new_game("torus", engine("greedy"), human());
+    let state = browser.wait_for_engines(state);
+    assert_eq!(state["moves"].as_array().unwrap().len(), 1);
+    assert_eq!(state["evaluation"], Value::Null);
 }
 
 #[test]

@@ -3,11 +3,11 @@
 use std::time::Duration;
 
 use bsq_core::{Bitboard, Move, Outcome, Rules, Side, Square};
-use bsq_players::{Game, PlayerError, SearchLimits};
+use bsq_players::{Game, PlayerError, Score, SearchLimits};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::engine::{Answer, EngineOption, EngineThread};
-use crate::message::{AsString, BySide, GameSetup, GameState, PlayerChoice, Status};
+use crate::message::{AsString, BySide, Evaluation, GameSetup, GameState, PlayerChoice, Status};
 
 /// The server's settings, the same for every game.
 pub struct Settings {
@@ -36,6 +36,9 @@ pub struct Session {
     revision: u64,
     /// Why the engine to move is not going to, if it resigned or failed.
     engine_error: Option<PlayerError>,
+    /// How the engine that placed the last piece expects the game to end, if it
+    /// said so.
+    evaluation: Option<Score>,
     /// Where the engines of this game answer. Each game has its own channel,
     /// so a late answer from an earlier game cannot arrive here.
     answers: UnboundedReceiver<Answer>,
@@ -87,6 +90,7 @@ impl Session {
             pace: settings.pace,
             revision: 0,
             engine_error: None,
+            evaluation: None,
             answers,
             _answers_sender: answers_sender,
         };
@@ -128,13 +132,19 @@ impl Session {
             }
         };
         let played = choice.and_then(|choice| {
-            let mv = choice.ok_or_else(|| PlayerError::Failed("chose no move".to_owned()))?;
+            let mv = choice
+                .mv
+                .ok_or_else(|| PlayerError::Failed("chose no move".to_owned()))?;
             self.game
                 .play(mv)
-                .map_err(|e| PlayerError::Failed(e.to_string()))
+                .map_err(|e| PlayerError::Failed(e.to_string()))?;
+            Ok(choice.evaluation)
         });
         match played {
-            Ok(()) => self.begin_turn(),
+            Ok(evaluation) => {
+                self.begin_turn();
+                self.evaluation = evaluation;
+            }
             Err(error) => self.engine_error = Some(error),
         }
     }
@@ -165,6 +175,10 @@ impl Session {
             to_move: position.to_move().into(),
             legal: squares(legal),
             can_undo: self.last_human_choice().is_some(),
+            evaluation: self.evaluation.map(|score| Evaluation {
+                points: score.points,
+                exact: score.exact,
+            }),
             status,
         }
     }
@@ -175,6 +189,7 @@ impl Session {
     fn begin_turn(&mut self) {
         self.revision += 1;
         self.engine_error = None;
+        self.evaluation = None;
         // Passing is legal only when it is the only move. The other side can
         // then place, or the game would be over, so one pass is enough.
         if self.game.position().is_legal(Move::Pass) {

@@ -7,13 +7,20 @@ British Squares engine in Rust: rules core, live alpha-beta search, and AlphaZer
 With Rust and a current [Node.js](https://nodejs.org) (24 or later, with npm 11.10 or later) installed:
 
 ```sh
-(cd ui && npm ci && npm run build)
+npm --prefix ui ci
+npm --prefix ui run build
 cargo run --release -p bsq-server
 ```
 
 Then open <http://localhost:8080>. To play against another program that speaks the engine protocol, offer it to the page with `cargo run --release -p bsq-server -- --engine "NAME=cmd:<command line>"`; `--help` lists the other options.
 
 While working on the page, leave the server running and use `npm run dev` in `ui/`, which reloads as you edit.
+
+## Engines
+
+`easy`, `medium` and `hard` search for their moves while you play, looking one move ahead, five moves (counting both sides'), and as far as the time allows. `hard` usually sees to the end of the game, so it plays perfectly. The page can show how the engine expects the game to end: open "Engine's evaluation" below the board.
+
+`greedy` leaves you as few legal squares as it can, `random` plays anything, and `perfect` looks its moves up in the solved game. Every engine can also be played in the terminal, for example with `cargo run --release -p bsq-referee -- play --opponent medium`.
 
 ## Perfect play
 

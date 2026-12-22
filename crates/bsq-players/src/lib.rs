@@ -11,5 +11,5 @@ mod random;
 
 pub use game::Game;
 pub use greedy::GreedyPlayer;
-pub use player::{Player, PlayerError, SearchLimits};
+pub use player::{Player, PlayerError, Score, SearchLimits, SearchReport};
 pub use random::RandomPlayer;

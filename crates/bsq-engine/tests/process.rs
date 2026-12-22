@@ -115,7 +115,7 @@ fn an_unknown_player_is_a_usage_error_listing_the_choices() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("minimax"), "{stderr}");
     assert!(
-        ["random", "greedy", "perfect"]
+        ["random", "greedy", "perfect", "easy", "medium", "hard"]
             .iter()
             .all(|name| stderr.contains(name)),
         "{stderr}"

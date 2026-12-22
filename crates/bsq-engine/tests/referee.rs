@@ -14,6 +14,8 @@ fn a_real_engine_subprocess_plays_a_legal_game() {
         ("greedy", Rules::BRITISH_SQUARES),
         ("greedy", Rules::BRITISH_DONUTS),
         ("perfect", Rules::BRITISH_DONUTS),
+        ("medium", Rules::BRITISH_SQUARES),
+        ("hard", Rules::BRITISH_DONUTS),
     ] {
         let spec = format!(
             "cmd:{} --player {player} --seed 5",

@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use bsq_oracle::PerfectPlayer;
 use bsq_players::{GreedyPlayer, Player, RandomPlayer};
+use bsq_search::{AlphaBetaPlayer, Level};
 use clap::{Parser, ValueEnum};
 
 /// Speaks the British Squares text protocol on stdin and stdout.
@@ -30,6 +31,12 @@ enum PlayerKind {
     /// Never gives a point away: looks moves up in the solved game. Solves it
     /// when a game starts, which takes about ten seconds for British Squares.
     Perfect,
+    /// Searches, looking only at its own next move.
+    Easy,
+    /// Searches five moves ahead, counting both sides'.
+    Medium,
+    /// Searches as far ahead as the time allows, usually to the end of the game.
+    Hard,
 }
 
 impl PlayerKind {
@@ -38,6 +45,9 @@ impl PlayerKind {
             Self::Random => Box::new(RandomPlayer::new(seed)),
             Self::Greedy => Box::new(GreedyPlayer::new(seed)),
             Self::Perfect => Box::new(PerfectPlayer::new(seed)),
+            Self::Easy => Box::new(AlphaBetaPlayer::new(Level::Easy, seed)),
+            Self::Medium => Box::new(AlphaBetaPlayer::new(Level::Medium, seed)),
+            Self::Hard => Box::new(AlphaBetaPlayer::new(Level::Hard, seed)),
         }
     }
 }

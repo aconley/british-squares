@@ -19,6 +19,32 @@ pub struct SearchLimits {
     pub depth: Option<u32>,
 }
 
+/// A prediction of the final margin, in points after komi. Positive favors the
+/// first player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Score {
+    /// The predicted margin.
+    pub points: f32,
+    /// Whether this is certain to be the result of perfect play, and not an
+    /// estimate.
+    pub exact: bool,
+}
+
+/// What a player found when it searched for a move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SearchReport {
+    /// How many plies ahead its last finished search looked. What the player
+    /// remembers from earlier moves can make it certain of the result early, so
+    /// this may be small.
+    pub depth: u32,
+    /// How many positions it searched, which can be none for the same reason.
+    pub nodes: u64,
+    /// How long it took.
+    pub time: Duration,
+    /// How it expects the game to end.
+    pub score: Score,
+}
+
 /// Why a player did not choose a move.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayerError {
@@ -76,4 +102,10 @@ pub trait Player {
         game: &Game,
         limits: &SearchLimits,
     ) -> Result<Option<Move>, PlayerError>;
+
+    /// What the player found while choosing its last move, or `None` if it does
+    /// not say. A player that wraps another must pass this on.
+    fn last_search(&self) -> Option<SearchReport> {
+        None
+    }
 }

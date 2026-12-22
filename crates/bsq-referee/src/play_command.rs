@@ -23,7 +23,7 @@ pub struct PlayArgs {
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The opponent: random[:SEED], greedy[:SEED], perfect[:SEED] or cmd:<command line>"
+        help = "The opponent: random, greedy, easy, medium, hard or perfect, each with an optional :SEED, or cmd:<command line>"
     )]
     opponent: String,
 

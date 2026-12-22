@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Board } from "./Board";
 import { MoveList } from "./MoveList";
-import type { GameState, Side } from "./messages";
+import type { Evaluation, GameState, Side } from "./messages";
 import { sideName, VARIANT_NAMES } from "./names";
 import { defaultGame, SetupForm } from "./SetupForm";
 import { useServer } from "./useServer";
@@ -39,6 +39,12 @@ export function App() {
               onPlay={isOpen ? (square) => send({ type: "play", square }) : undefined}
             />
             <Score game={game} />
+            {/* Closed at first, because it gives away how you are doing. It
+                stays as you left it while the page is open. */}
+            <details>
+              <summary>Engine's evaluation</summary>
+              <p>{describeEvaluation(game.evaluation)}</p>
+            </details>
             <button
               type="button"
               disabled={!isOpen || !game.can_undo}
@@ -80,6 +86,22 @@ function describeStatus(game: GameState): string {
     case "engine_failed":
       return `${mover} failed: ${status.reason}.`;
   }
+}
+
+/** What an engine expects, in words. */
+function describeEvaluation(evaluation: Evaluation | null): string {
+  if (!evaluation) return "The engine has not given one.";
+  const { points, exact } = evaluation;
+  const size = Math.abs(points);
+  const leader = sideName(points > 0 ? "first" : "second");
+  if (exact) {
+    return points === 0
+      ? "With best play, the game is a draw."
+      : `With best play, ${leader} wins by ${size}.`;
+  }
+  return points === 0
+    ? "The game looks even."
+    : `${leader} seems to be ahead by about ${size}.`;
 }
 
 /** A sentence about the move just made, or nothing if a human placed a piece. */

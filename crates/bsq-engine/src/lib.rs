@@ -9,8 +9,8 @@ use std::io::{self, BufRead, Write};
 use std::ops::ControlFlow;
 
 use bsq_core::{Move, Rules, Side, display_board};
-use bsq_players::{Game, Player, PlayerError, SearchLimits};
-use bsq_protocol::{ChooseLimits, Command, ErrorKind, PROTOCOL_VERSION, Reply};
+use bsq_players::{Game, Player, PlayerError, SearchLimits, SearchReport};
+use bsq_protocol::{ChooseLimits, Command, ErrorKind, Info, PROTOCOL_VERSION, Reply, Score};
 
 /// Serves the protocol until `quit` or the end of `input`, answering on
 /// `output`, which is flushed after every reply.
@@ -22,7 +22,8 @@ use bsq_protocol::{ChooseLimits, Command, ErrorKind, PROTOCOL_VERSION, Reply};
 /// separators.
 ///
 /// `choose` does not play the move it chooses: the controller sends it back
-/// as a `play` command, as in UCI. If the player resigns, `choose` answers
+/// as a `play` command, as in UCI. If the player searches, `info` lines before
+/// the move say what it found. If the player resigns, `choose` answers
 /// `resign`. If the player fails, or misbehaves by choosing an illegal move
 /// or no move while the game goes on, `choose` answers `error failed` with
 /// the reason. A failure when the player is told about a new game (on
@@ -141,6 +142,9 @@ impl<'a, P: Player + ?Sized> Engine<'a, P> {
                     .and_then(|()| self.player.choose_move(&self.game, &search_limits(limits)));
                 match choice {
                     Ok(Some(mv)) if self.game.position().is_legal(mv) => {
+                        if let Some(report) = self.player.last_search() {
+                            write_search_info(out, &report)?;
+                        }
                         writeln!(out, "{}", Reply::BestMove(mv))
                     }
                     // The rest are player bugs or breakdowns.
@@ -197,6 +201,33 @@ fn search_limits(limits: ChooseLimits) -> SearchLimits {
     }
 }
 
+/// Tells the controller what a search found, in `info` lines such as these:
+///
+/// ```text
+/// info depth 5
+/// info nodes 684
+/// info time 6
+/// info score -1 est
+/// ```
+fn write_search_info(out: &mut impl Write, report: &SearchReport) -> io::Result<()> {
+    let score = if report.score.exact {
+        // Exact scores are whole numbers.
+        Score::Exact(report.score.points as i16)
+    } else {
+        Score::Estimate(report.score.points)
+    };
+    let time = u64::try_from(report.time.as_millis()).unwrap_or(u64::MAX);
+    for info in [
+        Info::Depth(report.depth),
+        Info::Nodes(report.nodes),
+        Info::Time(time),
+        Info::Score(score),
+    ] {
+        writeln!(out, "{}", Reply::Info(info))?;
+    }
+    Ok(())
+}
+
 fn error(out: &mut impl Write, kind: ErrorKind, detail: impl Into<String>) -> io::Result<()> {
     let reply = Reply::Error {
         kind,
@@ -207,6 +238,8 @@ fn error(out: &mut impl Write, kind: ErrorKind, detail: impl Into<String>) -> io
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use bsq_players::GreedyPlayer;
 
     use super::*;
@@ -352,6 +385,49 @@ mod tests {
         let mut output = Vec::new();
         run(&mut player, script.as_bytes(), &mut output).unwrap();
         String::from_utf8(output).unwrap()
+    }
+
+    #[test]
+    fn choose_reports_what_a_searching_player_found_before_the_move() {
+        for (score, line) in [(2.0, "info score +2 exact"), (-0.5, "info score -0.5 est")] {
+            let mut player = SearchingPlayer(SearchReport {
+                depth: 6,
+                nodes: 1200,
+                time: Duration::from_millis(35),
+                score: bsq_players::Score {
+                    points: score,
+                    exact: score == 2.0,
+                },
+            });
+            let mut output = Vec::new();
+            run(&mut player, &b"choose\n"[..], &mut output).unwrap();
+            let output = String::from_utf8(output).unwrap();
+            let expected = ["info depth 6", "info nodes 1200", "info time 35", line];
+            let lines: Vec<&str> = output.lines().collect();
+            assert_eq!(lines[..4], expected);
+            assert_eq!(lines[4..], ["bestmove a1"]);
+        }
+    }
+
+    /// Plays a1 and claims to have found the given report.
+    struct SearchingPlayer(SearchReport);
+
+    impl Player for SearchingPlayer {
+        fn name(&self) -> &str {
+            "searching"
+        }
+
+        fn choose_move(
+            &mut self,
+            _game: &Game,
+            _limits: &SearchLimits,
+        ) -> Result<Option<Move>, PlayerError> {
+            Ok(Some(Move::Place("a1".parse().unwrap())))
+        }
+
+        fn last_search(&self) -> Option<SearchReport> {
+            Some(self.0)
+        }
     }
 
     #[test]

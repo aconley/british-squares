@@ -24,7 +24,7 @@
 //! `welcome` is sent once, when the browser connects:
 //!
 //! ```json
-//! {"type":"welcome","engines":["greedy","random","perfect"],
+//! {"type":"welcome","engines":["easy","medium","hard","greedy","random","perfect"],
 //!  "variants":[{"topology":"plane","default_komi":2},{"topology":"torus","default_komi":2}]}
 //! ```
 //!
@@ -34,12 +34,13 @@
 //!
 //! ```json
 //! {"type":"state","topology":"plane","komi":2,
-//!  "players":{"first":"human","second":{"engine":"greedy"}},
+//!  "players":{"first":"human","second":{"engine":"easy"}},
 //!  "moves":["a1","c3"],"pieces":{"first":["a1"],"second":["c3"]},
 //!  "margin":-2,"to_move":"first",
 //!  "legal":["b1","c1","d1","e1","a2","b2","d2","e2","a3","e3","a4","b4","d4","e4",
 //!           "a5","b5","c5","d5","e5"],
-//!  "can_undo":true,"status":{"kind":"human_turn"}}
+//!  "can_undo":true,"evaluation":{"points":-1.5,"exact":false},
+//!  "status":{"kind":"human_turn"}}
 //! ```
 //!
 //! - `moves` includes passes, so the sides strictly alternate, starting with
@@ -48,6 +49,10 @@
 //! - `margin` is the first player's pieces minus the second's, minus komi.
 //! - `legal` holds the squares a human may play now, so it is empty unless
 //!   the status is `human_turn`.
+//! - `evaluation` is how the engine that just moved expects the game to end:
+//!   the final `margin`, which is certain if `exact`, and otherwise an estimate
+//!   that may not be a whole number. It is `null` if an engine did not place the
+//!   last piece, after an `undo`, or if the engine did not give one.
 //! - `status` has a `kind`: `human_turn`; `engine_turn` (the engine is
 //!   thinking); `finished`, with `winner` a side, or `null` for a draw;
 //!   `engine_resigned`; or `engine_failed`, with a `reason`. In the last two
@@ -157,8 +162,19 @@ pub struct GameState {
     pub legal: Vec<AsString<Square>>,
     /// Whether `undo` would succeed.
     pub can_undo: bool,
+    /// How the engine that just moved expects the game to end.
+    pub evaluation: Option<Evaluation>,
     /// What the game is waiting for, or how it ended.
     pub status: Status,
+}
+
+/// An engine's expectation of the final margin.
+#[derive(Debug, Serialize)]
+pub struct Evaluation {
+    /// First minus second minus komi.
+    pub points: f32,
+    /// Whether it is certain, and not an estimate.
+    pub exact: bool,
 }
 
 /// One value for each side.

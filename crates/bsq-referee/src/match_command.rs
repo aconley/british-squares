@@ -17,14 +17,14 @@ pub struct MatchArgs {
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The first player: random[:SEED], greedy[:SEED], perfect[:SEED] or cmd:<command line>"
+        help = "The first player: random, greedy, easy, medium, hard or perfect, each with an optional :SEED, or cmd:<command line>"
     )]
     first: String,
 
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The second player: random[:SEED], greedy[:SEED], perfect[:SEED] or cmd:<command line>"
+        help = "The second player: random, greedy, easy, medium, hard or perfect, each with an optional :SEED, or cmd:<command line>"
     )]
     second: String,
 

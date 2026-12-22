@@ -58,6 +58,7 @@ function state(changes: Partial<GameState> = {}): GameState {
     to_move: "first",
     legal: ["b1", "e5"],
     can_undo: true,
+    evaluation: null,
     status: { kind: "human_turn" },
     ...changes,
   };
@@ -323,4 +324,26 @@ test("after losing the server, reconnecting starts a new game", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   lastSocket().receive(WELCOME);
   expect(lastSocket().sent).toHaveLength(1);
+});
+
+test.each([
+  [{ points: 2, exact: true }, "With best play, X wins by 2."],
+  [{ points: -1, exact: true }, "With best play, O wins by 1."],
+  [{ points: 0, exact: true }, "With best play, the game is a draw."],
+  [{ points: -1.5, exact: false }, "O seems to be ahead by about 1.5."],
+  [{ points: 0, exact: false }, "The game looks even."],
+  [null, "The engine has not given one."],
+])("the evaluation %j is put into words", (evaluation, words) => {
+  renderGame(state({ evaluation }));
+  expect(screen.getByText(words)).toBeDefined();
+});
+
+test("the evaluation is hidden until it is opened, and then stays open", async () => {
+  const socket = renderGame(state({ evaluation: { points: 2, exact: true } }));
+  const details = screen.getByText("Engine's evaluation").closest("details");
+  expect(details?.open).toBe(false);
+  await userEvent.click(screen.getByText("Engine's evaluation"));
+  expect(details?.open).toBe(true);
+  socket.receive(state({ evaluation: { points: 0, exact: true } }));
+  expect(details?.open).toBe(true);
 });

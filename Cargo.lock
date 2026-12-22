@@ -176,6 +176,7 @@ dependencies = [
  "bsq-players",
  "bsq-protocol",
  "bsq-referee",
+ "bsq-search",
  "clap",
 ]
 
@@ -215,6 +216,7 @@ dependencies = [
  "bsq-oracle",
  "bsq-players",
  "bsq-protocol",
+ "bsq-search",
  "clap",
  "serde",
  "serde_json",
@@ -226,6 +228,7 @@ version = "0.1.0"
 dependencies = [
  "bsq-core",
  "bsq-oracle",
+ "bsq-players",
  "proptest",
  "rand 0.10.5",
 ]
