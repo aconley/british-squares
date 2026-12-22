@@ -221,6 +221,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bsq-search"
+version = "0.1.0"
+dependencies = [
+ "bsq-core",
+ "bsq-oracle",
+ "proptest",
+ "rand 0.10.5",
+]
+
+[[package]]
 name = "bsq-server"
 version = "0.1.0"
 dependencies = [

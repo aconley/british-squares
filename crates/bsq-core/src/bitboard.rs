@@ -21,7 +21,8 @@ use crate::Square;
 ///     a  b  c  d  e
 /// ```
 ///
-/// Bits 25 and above are always zero.
+/// Bits 25 and above are always zero. A set always takes these 4 bytes, however
+/// many squares it holds, so it never allocates or grows.
 ///
 /// The operators are set operations: `|` is union, `&` intersection, `-`
 /// difference, and `!` the complement within the board.
@@ -53,6 +54,30 @@ impl Bitboard {
         let mut board = Self::EMPTY;
         for square in squares {
             board.insert(square);
+        }
+        board
+    }
+
+    /// The squares in column `col`, counted from zero at `a`.
+    pub(crate) const fn column(col: usize) -> Self {
+        let mut board = Self::EMPTY;
+        // `while`, not `for`: `for` loops are not allowed in `const fn`.
+        let mut row = 0;
+        while row < Square::SIDE {
+            board.insert(Square::from_col_row(col, row).unwrap());
+            row += 1;
+        }
+        board
+    }
+
+    /// The squares in row `row`, counted from zero at row 1.
+    pub(crate) const fn row(row: usize) -> Self {
+        let mut board = Self::EMPTY;
+        // `while`, not `for`: `for` loops are not allowed in `const fn`.
+        let mut col = 0;
+        while col < Square::SIDE {
+            board.insert(Square::from_col_row(col, row).unwrap());
+            col += 1;
         }
         board
     }
@@ -169,12 +194,7 @@ impl Bitboard {
 const LEFT_COLUMNS: [u32; Square::SIDE + 1] = {
     // `while`, not `for`, throughout: `for` loops are not allowed in const
     // contexts.
-    let mut column_a = 0;
-    let mut row = 0;
-    while row < Square::SIDE {
-        column_a |= Bitboard::from_square(Square::from_col_row(0, row).unwrap()).0;
-        row += 1;
-    }
+    let column_a = Bitboard::column(0).0;
     let mut table = [0; Square::SIDE + 1];
     let mut n = 0;
     while n <= Square::SIDE {

@@ -116,3 +116,5 @@ text. Use the GitHub username `aconley` and the noreply address
 - Command-line parsing uses `clap`'s derive API in every binary.
 - A function's doc comment says what it does. How it does it, such as bit
   distances and masks, goes in comments inside the function.
+- Explain an algorithm that isn't obvious in its module documentation, with a
+  small example, and say in the code what each step does and why it is right.

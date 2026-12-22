@@ -112,7 +112,7 @@ The work splits into 29 commits. Each one is a single logical change, and most l
 | 14 | Oracle | Exact solver | Open-addressing hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
 | 15 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts default komi of +2 from its value | 300 |
 | 16 | Oracle | Perfect player | A `perfect` player for the engine, the referee and the browser UI, chosen explicitly; solves the variant when a game starts; among equally good moves prefers those after which most replies are mistakes, then picks at random from a seed | 200 |
-| 17 | Alpha-beta | Negamax with a heuristic | Fixed-depth negamax with alpha-beta, first heuristic evaluation, exact scores at the end of the game | 250 |
+| 17 | Alpha-beta | Alpha-beta search | Fixed-depth negamax with alpha-beta that takes any `Heuristic`, tested with made-up ones; exact scores once neither side can affect the other; a piece count as the first heuristic | 250 |
 | 18 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, replacement policy, best move from the table first, then heuristic ordering | 300 |
 | 19 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, `choose` in the engine, difficulty levels; evaluation display and engine level in the UI, which had nothing to show before | 250 |
 | 20 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |

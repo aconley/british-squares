@@ -24,6 +24,23 @@ impl Topology {
             Self::Torus => TORUS_NEIGHBORS[square.index()],
         }
     }
+
+    /// The squares orthogonally adjacent to at least one of `squares`. They can
+    /// include some of `squares` themselves.
+    #[inline]
+    pub fn neighbors_of_all(self, squares: Bitboard) -> Bitboard {
+        // Cycling all the way round but one is cycling by one the other way.
+        let right = squares.cycle_columns(1);
+        let left = squares.cycle_columns(Square::SIDE - 1);
+        let up = squares.cycle_rows(1);
+        let down = squares.cycle_rows(Square::SIDE - 1);
+        match self {
+            // On the flat board, whatever wrapped around has arrived on the edge
+            // that nothing can reach by moving in that direction.
+            Self::Plane => (right - COLUMN_A) | (left - COLUMN_E) | (up - ROW_1) | (down - ROW_5),
+            Self::Torus => right | left | up | down,
+        }
+    }
 }
 
 impl fmt::Display for Topology {
@@ -109,6 +126,11 @@ impl Rules {
 const PLANE_NEIGHBORS: [Bitboard; Square::COUNT] = neighbor_table(Topology::Plane);
 const TORUS_NEIGHBORS: [Bitboard; Square::COUNT] = neighbor_table(Topology::Torus);
 
+const COLUMN_A: Bitboard = Bitboard::column(0);
+const COLUMN_E: Bitboard = Bitboard::column(Square::SIDE - 1);
+const ROW_1: Bitboard = Bitboard::row(0);
+const ROW_5: Bitboard = Bitboard::row(Square::SIDE - 1);
+
 /// A column and row one step from a square, possibly off the board.
 struct Step {
     col: usize,
@@ -171,7 +193,23 @@ const fn neighbor_table(topology: Topology) -> [Bitboard; Square::COUNT] {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+
+    proptest! {
+        #[test]
+        fn neighbors_of_a_set_are_the_neighbors_of_its_squares(bits in 0..1u32 << Square::COUNT) {
+            let squares = Bitboard::from_bits(bits);
+            for topology in [Topology::Plane, Topology::Torus] {
+                let mut expected = Bitboard::EMPTY;
+                for square in squares {
+                    expected |= topology.neighbors(square);
+                }
+                prop_assert_eq!(topology.neighbors_of_all(squares), expected);
+            }
+        }
+    }
 
     #[test]
     fn topology_text_round_trips() {

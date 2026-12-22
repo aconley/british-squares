@@ -232,9 +232,11 @@ impl Position {
         }
     }
 
-    /// The empty squares not next to `side`'s opponent.
+    /// The empty squares not next to `side`'s opponent. These are the squares
+    /// where `side` could place if it were its turn, except that the rule about
+    /// the first move is left out; see [`legal_placements`](Self::legal_placements).
     #[inline]
-    fn open_squares(&self, side: Side) -> Bitboard {
+    pub fn open_squares(&self, side: Side) -> Bitboard {
         let occupied = self.pieces(Side::First) | self.pieces(Side::Second);
         !(occupied | self.blocked[side as usize])
     }
