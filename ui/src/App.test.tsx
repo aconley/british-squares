@@ -57,6 +57,10 @@ function state(changes: Partial<GameState> = {}): GameState {
     margin: -2,
     to_move: "first",
     legal: ["b1", "e5"],
+    control: {
+      first: ["b1", "a2"],
+      second: ["c2", "b3", "d3", "c4"],
+    },
     can_undo: true,
     evaluation: null,
     status: { kind: "human_turn" },
@@ -346,4 +350,27 @@ test("the evaluation is hidden until it is opened, and then stays open", async (
   expect(details?.open).toBe(true);
   socket.receive(state({ evaluation: { points: 0, exact: true } }));
   expect(details?.open).toBe(true);
+});
+
+test("the squares each side controls are colored on request", async () => {
+  const socket = renderGame(state());
+  const classesOf = (name: string) => [...screen.getByLabelText(name).classList];
+  expect(classesOf("a2: empty")).not.toContain("only-first");
+  const toggle = screen.getByLabelText("Show who controls each square");
+  await userEvent.click(toggle);
+  expect(classesOf("a2: empty, only X can play")).toContain("only-first");
+  expect(classesOf("c2: empty, only O can play")).toContain("only-second");
+  expect(screen.queryByLabelText("Play e5")).not.toBeNull();
+  // It stays on in the next game.
+  socket.receive(state({ moves: [] }));
+  expect(classesOf("c2: empty, only O can play")).toContain("only-second");
+  await userEvent.click(toggle);
+  expect(classesOf("c2: empty")).not.toContain("only-second");
+});
+
+test("a colored square can still be played", async () => {
+  const socket = renderGame(state());
+  await userEvent.click(screen.getByLabelText("Show who controls each square"));
+  await userEvent.click(screen.getByRole("button", { name: "Play b1, only X can play" }));
+  expect(socket.sent.at(-1)).toEqual({ type: "play", square: "b1" });
 });

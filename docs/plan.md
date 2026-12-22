@@ -92,7 +92,7 @@ Six stages, each ending with something we can run or measure. Both variants go t
 
 ## Commit plan
 
-The work splits into 30 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
+The work splits into 31 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
 
 | # | Stage | Commit | What it contains | Est. lines |
 | --- | --- | --- | --- | --- |
@@ -116,16 +116,17 @@ The work splits into 30 commits. Each one is a single logical change, and most l
 | 18 | Alpha-beta | Square-control heuristic | A `Heuristic` that counts safe squares, other open squares and the turn, with weights fitted to the oracle | 100 |
 | 19 | Alpha-beta | Transposition table and move ordering | Table of bounds keyed on the canonical board, where the newest entry wins; best move from the table first, then by the heuristic. A full search from the empty board turns out to take only milliseconds | 300 |
 | 20 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, and `easy`, `medium` and `hard` players for the engine, the referee and the browser UI, which differ in how far ahead they look (1 ply, 5 plies, no limit); the UI shows how the engine expects the game to end | 300 |
-| 21 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
-| 22 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
-| 23 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
-| 24 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
-| 25 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
-| 26 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
-| 27 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
-| 28 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
-| 29 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
-| 30 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
+| 21 | UI | Control view | A checkbox that colors the empty squares where only one side can still place; the server works them out | 80 |
+| 22 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
+| 23 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
+| 24 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
+| 25 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
+| 26 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
+| 27 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
+| 28 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
+| 29 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
+| 30 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
+| 31 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
 ## AlphaZero design
 
@@ -156,6 +157,7 @@ A TypeScript web app (React, built with Vite, board drawn in SVG) connects over 
 
 - First version (stage 2): a board for either variant, setting up a game (human or engine on each side, komi), and move history with undo.
 - With the alpha-beta engine (commit 20): engine level and an evaluation display.
+- Control view (commit 21): a checkbox that shows which side controls each empty square.
 - Later: an analysis view that shows the oracle's value for every legal move, for learning and debugging.
 - Possible later: a Mac desktop app with Tauri, or the alpha-beta engine compiled to WASM so the page runs with no server.
 

@@ -57,6 +57,8 @@ export interface GameState {
   to_move: Side;
   /** Where a human may place now; empty unless it is a human's turn. */
   legal: Square[];
+  /** The empty squares where only that side can still place. */
+  control: Record<Side, Square[]>;
   can_undo: boolean;
   /**
    * How the engine that just moved expects the game to end. `null` if an engine

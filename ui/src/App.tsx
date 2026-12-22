@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Board } from "./Board";
 import { MoveList } from "./MoveList";
 import type { Evaluation, GameState, Side } from "./messages";
@@ -9,6 +9,7 @@ import { useServer } from "./useServer";
 export function App() {
   const { status, welcome, game, error, send, reconnect } = useServer();
   const isOpen = status === "open";
+  const [showControl, setShowControl] = useState(false);
 
   // Start a game as soon as the server is ready.
   useEffect(() => {
@@ -36,9 +37,23 @@ export function App() {
             </p>
             <Board
               game={game}
+              showControl={showControl}
               onPlay={isOpen ? (square) => send({ type: "play", square }) : undefined}
             />
             <Score game={game} />
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={showControl}
+                onChange={(event) => setShowControl(event.target.checked)}
+              />
+              Show who controls each square
+            </label>
+            {showControl && (
+              <p className="hint">
+                Only X can still place on the blue squares, and only O on the red ones.
+              </p>
+            )}
             {/* Closed at first, because it gives away how you are doing. It
                 stays as you left it while the page is open. */}
             <details>

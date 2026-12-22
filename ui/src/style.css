@@ -9,6 +9,8 @@
   --line: light-dark(#c9c6bc, #50525a);
   --first: light-dark(#1f5fa8, #7db4f0);
   --second: light-dark(#b8451f, #f09a72);
+  --only-first: light-dark(#bcd5f2, #2b4d73);
+  --only-second: light-dark(#f5c0b8, #703430);
   --last-move: light-dark(#c79a1b, #e0b94a);
 }
 
@@ -99,6 +101,24 @@ button:hover:enabled {
   font-weight: 600;
 }
 
+.toggle {
+  display: inline-flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.toggle input {
+  width: auto;
+}
+
+.hint {
+  max-width: 30rem;
+  margin: 0 auto 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .score {
   color: var(--muted);
 }
@@ -124,6 +144,15 @@ button:hover:enabled {
 
 .square.blocked rect {
   fill: var(--blocked);
+}
+
+/* After the blocked squares, since the side to move may be the other one. */
+.square.only-first rect {
+  fill: var(--only-first);
+}
+
+.square.only-second rect {
+  fill: var(--only-second);
 }
 
 .square.last-move rect {

@@ -52,13 +52,16 @@ const TORUS_CELLS = [...copiedCells(), ...PLANE_CELLS];
 
 /**
  * The board, with row 5 at the top. Calls `onPlay` with a legal square; without
- * `onPlay` it only shows the game.
+ * `onPlay` it only shows the game. With `showControl` it also colors the empty
+ * squares where only one side can still place.
  */
 export function Board({
   game,
+  showControl,
   onPlay,
 }: {
   game: GameState;
+  showControl: boolean;
   onPlay: ((square: Square) => void) | undefined;
 }) {
   const isTorus = game.topology === "torus";
@@ -81,6 +84,7 @@ export function Board({
           key={`${cell.col},${cell.row}`}
           cell={cell}
           piece={pieceOn(game, cell.square)}
+          controller={showControl ? controllerOf(game, cell.square) : null}
           isLastMove={cell.square === lastMove}
           isBlocked={game.status.kind === "human_turn" && !legal.has(cell.square)}
           onPlay={
@@ -100,15 +104,25 @@ function pieceOn(game: GameState, square: Square): Side | null {
   return null;
 }
 
+/** The side that alone can still place on a square, if there is one. */
+function controllerOf(game: GameState, square: Square): Side | null {
+  if (game.control.first.includes(square)) return "first";
+  if (game.control.second.includes(square)) return "second";
+  return null;
+}
+
 function BoardSquare({
   cell,
   piece,
+  controller,
   isLastMove,
   isBlocked,
   onPlay,
 }: {
   cell: Cell;
   piece: Side | null;
+  /** Whose color to show, or null for neither. */
+  controller: Side | null;
   isLastMove: boolean;
   /** Whether the human to move may not place here. */
   isBlocked: boolean;
@@ -119,6 +133,7 @@ function BoardSquare({
   if (cell.isCopy) classes.push("copy");
   if (isLastMove) classes.push("last-move");
   if (isBlocked && !piece) classes.push("blocked");
+  if (controller) classes.push(`only-${controller}`);
   const contents = (
     <>
       <rect x={2} y={2} width={CELL - 4} height={CELL - 4} rx={8} />
@@ -128,10 +143,11 @@ function BoardSquare({
       {piece && <Piece side={piece} />}
     </>
   );
+  const controlLabel = controller ? `, only ${sideName(controller)} can play` : "";
   const transform = `translate(${cell.col * CELL} ${(SIZE - 1 - cell.row) * CELL})`;
   if (!onPlay) {
     const contentsName = piece ? sideName(piece) : "empty";
-    const label = `${cell.square}: ${contentsName}${isLastMove ? ", last move" : ""}`;
+    const label = `${cell.square}: ${contentsName}${controlLabel}${isLastMove ? ", last move" : ""}`;
     return (
       // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: <g> is not interactive
       <g
@@ -155,7 +171,7 @@ function BoardSquare({
       transform={transform}
       role="button"
       tabIndex={0}
-      aria-label={`Play ${cell.square}`}
+      aria-label={`Play ${cell.square}${controlLabel}`}
       onClick={onPlay}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;

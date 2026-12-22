@@ -39,6 +39,7 @@
 //!  "margin":-2,"to_move":"first",
 //!  "legal":["b1","c1","d1","e1","a2","b2","d2","e2","a3","e3","a4","b4","d4","e4",
 //!           "a5","b5","c5","d5","e5"],
+//!  "control":{"first":["b1","a2"],"second":["c2","b3","d3","c4"]},
 //!  "can_undo":true,"evaluation":{"points":-1.5,"exact":false},
 //!  "status":{"kind":"human_turn"}}
 //! ```
@@ -49,6 +50,8 @@
 //! - `margin` is the first player's pieces minus the second's, minus komi.
 //! - `legal` holds the squares a human may play now, so it is empty unless
 //!   the status is `human_turn`.
+//! - `control` holds, for each side, the empty squares where only that side can
+//!   still place.
 //! - `evaluation` is how the engine that just moved expects the game to end:
 //!   the final `margin`, which is certain if `exact`, and otherwise an estimate
 //!   that may not be a whole number. It is `null` if an engine did not place the
@@ -160,6 +163,8 @@ pub struct GameState {
     pub to_move: SideName,
     /// Where a human may place a piece now.
     pub legal: Vec<AsString<Square>>,
+    /// The empty squares where only that side can still place.
+    pub control: BySide<Vec<AsString<Square>>>,
     /// Whether `undo` would succeed.
     pub can_undo: bool,
     /// How the engine that just moved expects the game to end.

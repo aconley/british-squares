@@ -158,6 +158,8 @@ impl Session {
             _ => Bitboard::EMPTY,
         };
         let squares = |board: Bitboard| board.iter().map(AsString).collect();
+        let open_to_first = position.open_squares(Side::First);
+        let open_to_second = position.open_squares(Side::Second);
         let rules = self.game.rules();
         GameState {
             topology: AsString(rules.topology),
@@ -174,6 +176,10 @@ impl Session {
             margin: position.margin(),
             to_move: position.to_move().into(),
             legal: squares(legal),
+            control: BySide {
+                first: squares(open_to_first - open_to_second),
+                second: squares(open_to_second - open_to_first),
+            },
             can_undo: self.last_human_choice().is_some(),
             evaluation: self.evaluation.map(|score| Evaluation {
                 points: score.points,

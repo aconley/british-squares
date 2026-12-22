@@ -233,6 +233,10 @@ fn the_state_describes_the_game() {
             "margin": -2,
             "to_move": "first",
             "legal": null,
+            "control": {
+                "first": ["b1", "a2"],
+                "second": ["c2", "b3", "d3", "c4"],
+            },
             "can_undo": true,
             "evaluation": null,
             "status": {"kind": "human_turn"},

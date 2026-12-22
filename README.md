@@ -20,6 +20,8 @@ While working on the page, leave the server running and use `npm run dev` in `ui
 
 `easy`, `medium` and `hard` search for their moves while you play, looking one move ahead, five moves (counting both sides'), and as far as the time allows. `hard` usually sees to the end of the game, so it plays perfectly. The page can show how the engine expects the game to end: open "Engine's evaluation" below the board.
 
+Tick "Show who controls each square" below the board to color the empty squares where only one side can still place: blue for X, and red for O.
+
 `greedy` leaves you as few legal squares as it can, `random` plays anything, and `perfect` looks its moves up in the solved game. Every engine can also be played in the terminal, for example with `cargo run --release -p bsq-referee -- play --opponent medium`.
 
 ## Perfect play
