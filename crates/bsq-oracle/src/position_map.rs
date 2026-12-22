@@ -1,41 +1,6 @@
 //! A hash table from positions to values.
 
-use bsq_core::{Position, Side, Square};
-
-/// Names a position up to symmetry: positions of the same variant have equal
-/// keys exactly when a symmetry of the board carries one to the other and the
-/// same side is to move.
-///
-/// Packs the [canonical form](Position::canonical) into 51 bits: from the
-/// lowest, the second player's pieces, the first player's, and the side to
-/// move. The rules are left out, so keys from different variants must not be
-/// mixed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PositionKey(u64);
-
-impl PositionKey {
-    /// Number of bits in a key.
-    pub(crate) const BITS: usize = 2 * Square::COUNT + 1;
-
-    #[inline]
-    pub(crate) fn new(position: &Position) -> Self {
-        let canonical = position.canonical();
-        let first = u64::from(canonical.pieces(Side::First).bits());
-        let second = u64::from(canonical.pieces(Side::Second).bits());
-        let to_move = canonical.to_move() as u64;
-        Self(((to_move << Square::COUNT | first) << Square::COUNT) | second)
-    }
-
-    /// The 51 bits of the key.
-    pub(crate) const fn bits(self) -> u64 {
-        self.0
-    }
-
-    /// The key with these bits. Bits past the 51st are ignored.
-    pub(crate) const fn from_bits(bits: u64) -> Self {
-        Self(bits & ((1 << Self::BITS) - 1))
-    }
-}
+use bsq_core::PositionKey;
 
 /// A map from positions, taken up to symmetry, to values.
 ///
@@ -43,6 +8,13 @@ impl PositionKey {
 /// and a key whose slot is taken goes in the next free one. Keys and values sit
 /// in separate arrays so that a small value needs no padding. Entries are never
 /// removed.
+///
+/// Two positions whose keys have the same slot are both kept, and never taken for
+/// each other: a slot holds the whole key, which describes the position completely.
+//
+// This is not a `HashMap` because of its size. For the solver's values, a slot takes
+// 9 bytes here and 17 there. Solving British Squares takes 231 MB with this table,
+// and 420 MB and 10 to 20% more time with a `HashMap`, depending on its hash function.
 pub(crate) struct PositionMap<V> {
     /// The key in each slot, or [`FREE`]. The length is a power of two.
     keys: Vec<u64>,
@@ -84,7 +56,7 @@ impl<V: Copy + Default> PositionMap<V> {
         let slots = self.keys.iter().zip(&self.values);
         slots
             .filter(|&(&key, _)| key != FREE)
-            .map(|(&key, &value)| (PositionKey(key), value))
+            .map(|(&key, &value)| (PositionKey::from_bits(key), value))
     }
 
     #[inline]
@@ -102,7 +74,7 @@ impl<V: Copy + Default> PositionMap<V> {
         }
         let slot = self.find(key);
         if self.keys[slot] == FREE {
-            self.keys[slot] = key.0;
+            self.keys[slot] = key.bits();
             self.len += 1;
         }
         self.values[slot] = value;
@@ -111,12 +83,8 @@ impl<V: Copy + Default> PositionMap<V> {
     /// The slot that holds `key`, or the free slot where it belongs.
     #[inline]
     fn find(&self, key: PositionKey) -> usize {
-        // Fibonacci hashing: multiplying by 2^64 divided by the golden ratio
-        // spreads the key over the high bits, which pick the slot.
-        const MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
-        let bits = self.keys.len().trailing_zeros();
-        let mut slot = (key.0.wrapping_mul(MULTIPLIER) >> (u64::BITS - bits)) as usize;
-        while self.keys[slot] != key.0 && self.keys[slot] != FREE {
+        let mut slot = key.slot(self.keys.len().trailing_zeros());
+        while self.keys[slot] != key.bits() && self.keys[slot] != FREE {
             slot = (slot + 1) & (self.keys.len() - 1);
         }
         slot
@@ -128,7 +96,7 @@ impl<V: Copy + Default> PositionMap<V> {
         let mut larger = Self::with_slots(2 * self.keys.len());
         for (&key, &value) in self.keys.iter().zip(&self.values) {
             if key != FREE {
-                larger.insert(PositionKey(key), value);
+                larger.insert(PositionKey::from_bits(key), value);
             }
         }
         *self = larger;
@@ -137,49 +105,7 @@ impl<V: Copy + Default> PositionMap<V> {
 
 #[cfg(test)]
 mod tests {
-    use bsq_core::{Move, Rules};
-
     use super::*;
-
-    fn key_after(rules: Rules, moves: &[&str]) -> PositionKey {
-        let mut position = Position::new(rules);
-        for mv in moves {
-            position.play(mv.parse().unwrap()).unwrap();
-        }
-        PositionKey::new(&position)
-    }
-
-    #[test]
-    fn symmetric_positions_share_a_key() {
-        let rules = Rules::BRITISH_SQUARES;
-        assert_eq!(
-            key_after(rules, &["a1", "c2"]),
-            key_after(rules, &["e5", "c4"])
-        );
-    }
-
-    #[test]
-    fn different_positions_have_different_keys() {
-        let rules = Rules::BRITISH_SQUARES;
-        assert_ne!(key_after(rules, &["a1"]), key_after(rules, &["b1"]));
-        // The same squares, with the players' pieces exchanged.
-        assert_ne!(
-            key_after(rules, &["a1", "c2"]),
-            key_after(rules, &["c2", "a1"])
-        );
-    }
-
-    #[test]
-    fn the_side_to_move_is_part_of_the_key() {
-        // This game leaves the second player stuck, and passing changes nothing but the side to move.
-        let mut position = Position::new(Rules::BRITISH_SQUARES);
-        while let Some(square) = position.legal_placements().iter().next() {
-            position.play(Move::Place(square)).unwrap();
-        }
-        let before = PositionKey::new(&position);
-        position.play(Move::Pass).unwrap();
-        assert_ne!(PositionKey::new(&position), before);
-    }
 
     /// Enough keys to make the table grow several times. The low ones are dense
     /// and the high ones differ only in their top bits.
@@ -191,42 +117,42 @@ mod tests {
     fn entries_survive_growth() {
         let mut map = PositionMap::new();
         for key in many_keys() {
-            map.insert(PositionKey(key), key);
+            map.insert(PositionKey::from_bits(key), key);
         }
         assert_eq!(map.len(), many_keys().count());
         for key in many_keys() {
-            assert_eq!(map.get(PositionKey(key)), Some(key));
+            assert_eq!(map.get(PositionKey::from_bits(key)), Some(key));
         }
     }
 
     #[test]
     fn a_search_past_the_last_slot_continues_at_the_first() {
         // Key 0 belongs in slot 0. The two others share a slot, the last one.
-        let last = (1..).map(PositionKey);
+        let last = (1..1000).map(PositionKey::from_bits);
         let mut map = PositionMap::with_slots(4);
         let last: Vec<PositionKey> = last.filter(|&key| map.find(key) == 3).take(2).collect();
-        for (key, value) in [(PositionKey(0), 1), (last[0], 2), (last[1], 3)] {
+        for (key, value) in [(PositionKey::from_bits(0), 1), (last[0], 2), (last[1], 3)] {
             map.insert(key, value);
         }
         assert_eq!(map.keys.len(), 4);
         assert_eq!(map.get(last[1]), Some(3));
-        assert_eq!(map.get(PositionKey(0)), Some(1));
+        assert_eq!(map.get(PositionKey::from_bits(0)), Some(1));
     }
 
     #[test]
     fn an_absent_key_has_no_value() {
         let mut map = PositionMap::new();
-        assert_eq!(map.get(PositionKey(0)), None);
-        map.insert(PositionKey(1), 0);
-        assert_eq!(map.get(PositionKey(0)), None);
+        assert_eq!(map.get(PositionKey::from_bits(0)), None);
+        map.insert(PositionKey::from_bits(1), 0);
+        assert_eq!(map.get(PositionKey::from_bits(0)), None);
     }
 
     #[test]
     fn inserting_again_replaces_the_value() {
         let mut map = PositionMap::new();
-        map.insert(PositionKey(7), 1);
-        map.insert(PositionKey(7), 2);
-        assert_eq!(map.get(PositionKey(7)), Some(2));
+        map.insert(PositionKey::from_bits(7), 1);
+        map.insert(PositionKey::from_bits(7), 2);
+        assert_eq!(map.get(PositionKey::from_bits(7)), Some(2));
         assert_eq!(map.len(), 1);
     }
 }

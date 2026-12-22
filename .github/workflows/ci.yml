@@ -22,7 +22,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       # Solving British Squares takes too long without optimization.
-      - run: cargo test --release -p bsq-oracle --locked -- --include-ignored
+      - run: cargo test --release -p bsq-oracle -p bsq-search --locked -- --include-ignored
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings

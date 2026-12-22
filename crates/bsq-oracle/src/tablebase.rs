@@ -16,10 +16,10 @@
 use std::error::Error;
 use std::fmt;
 
-use bsq_core::Topology;
+use bsq_core::{PositionKey, Topology};
 
 use crate::Solution;
-use crate::position_map::{PositionKey, PositionMap};
+use crate::position_map::PositionMap;
 
 const MAGIC: &[u8; 8] = b"BSQTABLE";
 

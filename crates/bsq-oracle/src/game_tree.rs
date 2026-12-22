@@ -1,8 +1,8 @@
 //! Walks every position that can follow a given one, each once.
 
-use bsq_core::{Move, Position, Rules, Side, Topology};
+use bsq_core::{Move, Position, PositionKey, Rules, Side, Topology};
 
-use crate::position_map::{PositionKey, PositionMap};
+use crate::position_map::PositionMap;
 
 /// Combines values over the whole game tree below `position`, from the ends of
 /// the game back up to `position`, and returns the result there.

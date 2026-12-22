@@ -1,9 +1,9 @@
 //! The value of every position under perfect play.
 
-use bsq_core::{Position, Rules, Side, Topology};
+use bsq_core::{Position, PositionKey, Rules, Side, Topology};
 
 use crate::game_tree::fold_game_tree;
-use crate::position_map::{PositionKey, PositionMap};
+use crate::position_map::PositionMap;
 
 /// The exact value of every position of one variant.
 ///

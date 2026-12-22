@@ -12,14 +12,18 @@ use crate::evaluation::{OpenSquares, margin_for_mover};
 /// the komi is 2, then X has 9 points and O has 10. The margin is -1 for X and 1 for
 /// O.
 ///
-/// The search uses it where it stops before the result is certain. It never asks
-/// about a position whose result is already certain, so a bad heuristic makes the
-/// search play worse, but cannot make it wrong about an exact result.
+/// The search uses it where it stops before the result is certain, and to try
+/// promising moves first. It never asks about a position whose result is already
+/// certain, so a bad heuristic makes the search play worse, but cannot make it
+/// wrong about an exact result.
 pub trait Heuristic {
     /// The margin to expect at the end of the game, for the side to move and in
     /// hundredths of a point: 150 means that it should win by one and a half points,
     /// and -200 that it should lose by two. Whole points are multiples of [`POINT`].
     /// Must be between -20,000 and 20,000.
+    ///
+    /// Positions that are the same up to symmetry must get the same value, since
+    /// the search treats them as one.
     fn estimate(&self, position: &Position) -> i16;
 }
 
