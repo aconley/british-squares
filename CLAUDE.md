@@ -82,10 +82,11 @@ text. Use the GitHub username `aconley` and the noreply address
   messages into types that hold only valid values where possible, and look names
   up in a list. Only the command line can name a program to run.
 - Dependencies are locked. New versions must be at least a week old when they
-  are chosen (`.cargo/config.toml` and `ui/.npmrc`), and npm packages may not
-  run install scripts. Packages still run code when we build, so add one only if
-  writing the code ourselves would be unreasonable. GitHub's Dependabot alerts,
-  enabled in the repository settings, report known vulnerabilities on `main`.
+  are chosen (`.cargo/config.toml`, `ui/.npmrc` and `trainer/pyproject.toml`),
+  and npm and Python packages may not run code when they are installed. Packages
+  still run code when we build or use them, so add one only if writing the code
+  ourselves would be unreasonable. GitHub's Dependabot alerts, enabled in the
+  repository settings, report known vulnerabilities on `main`.
 
 ## Learned from review
 

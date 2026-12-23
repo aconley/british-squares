@@ -43,3 +43,17 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+
+  trainer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: trainer
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install uv==0.13.15
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run mypy bsq_trainer tests
+      - run: uv run pytest
