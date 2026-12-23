@@ -101,3 +101,54 @@ fn bad_arguments_fail_with_a_message() {
         assert!(stderr.contains(mentioned), "{args:?}: {stderr}");
     }
 }
+
+#[test]
+fn a_tournament_prints_the_best_player_first_and_writes_a_log() {
+    let path = std::env::temp_dir().join(format!(
+        "bsq-referee-tournament-{}.jsonl",
+        std::process::id()
+    ));
+    let out = referee(&[
+        "tournament",
+        "random",
+        "hard",
+        "greedy",
+        "--games",
+        "10",
+        "--rules",
+        "donuts",
+        "--log",
+        path.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{out:?}");
+    let table = String::from_utf8(out.stdout).unwrap();
+    let first_words: Vec<_> = table
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    // Without a seed of its own, a player gets one by its place in the list.
+    assert_eq!(first_words, ["player", "hard:1", "greedy:2", "random:0"]);
+    let log = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(log.lines().count(), 30);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn a_tournament_rejects_a_player_that_is_listed_twice() {
+    // `greedy` comes first, so its seed is 0.
+    let out = referee(&["tournament", "greedy", "greedy:0"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("greedy:0 is listed twice"), "{stderr}");
+}
+
+#[test]
+fn a_tournament_needs_two_players_and_a_game() {
+    for args in [
+        vec!["tournament"],
+        vec!["tournament", "greedy"],
+        vec!["tournament", "greedy", "random", "--games", "0"],
+    ] {
+        assert_eq!(referee(&args).status.code(), Some(2), "{args:?}");
+    }
+}

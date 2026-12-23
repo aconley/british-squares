@@ -1,15 +1,11 @@
 //! The `match` subcommand.
 
-use std::fs::File;
-use std::io::{BufWriter, Write};
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
 
-use bsq_referee::{Tally, Termination, player_from_spec, run_series};
+use bsq_referee::{Tally, player_from_spec, run_series};
 use clap::Args;
 
-use crate::cli::{DEFAULT_TIMEOUT_SECS, GameOptions};
+use crate::cli::{GameLog, SeriesOptions};
 
 /// The options of `match`.
 #[derive(Args)]
@@ -33,74 +29,29 @@ pub struct MatchArgs {
     games: u32,
 
     #[command(flatten)]
-    game: GameOptions,
-
-    /// Slack for subprocess replies, in seconds. The handshake and quick
-    /// commands get T; getting ready for a game gets at least a minute; `choose`
-    /// gets the movetime plus T, or no limit when there is no movetime.
-    #[arg(long, value_name = "T", default_value_t = DEFAULT_TIMEOUT_SECS)]
-    timeout_secs: u64,
-
-    /// Base seed for built-in players without their own: the first gets S, the
-    /// second S+1.
-    #[arg(long, value_name = "S", default_value_t = 0)]
-    seed: u64,
-
-    /// Write one JSON object per game to PATH (JSON Lines).
-    #[arg(long, value_name = "PATH")]
-    log: Option<PathBuf>,
-
-    /// Include per-move times in the log.
-    #[arg(long)]
-    log_times: bool,
+    series: SeriesOptions,
 }
 
 /// Runs the command. Succeeds with exit status 1 if a player failed.
 pub fn run(args: MatchArgs) -> Result<ExitCode, String> {
-    let timeout = Duration::from_secs(args.timeout_secs);
-    let mut first = player_from_spec(&args.first, args.seed, timeout)?;
-    let mut second = player_from_spec(&args.second, args.seed.wrapping_add(1), timeout)?;
-    let mut log = match &args.log {
-        Some(path) => {
-            Some(BufWriter::new(File::create(path).map_err(|e| {
-                format!("cannot create {}: {e}", path.display())
-            })?))
-        }
-        None => None,
-    };
-    let mut log_error = None;
-    let mut failures = 0;
+    let options = &args.series;
+    let mut first = player_from_spec(&args.first, options.seed, options.timeout())?;
+    let mut second = player_from_spec(
+        &args.second,
+        options.seed.wrapping_add(1),
+        options.timeout(),
+    )?;
+    let mut log = GameLog::create(options)?;
     let tallies = run_series(
         first.as_mut(),
         second.as_mut(),
         args.games,
-        args.game.rules(),
-        &args.game.limits(),
-        |record| {
-            if record.termination == Termination::PlayerFailure {
-                failures += 1;
-            }
-            if let Some(log) = log.as_mut()
-                && let Err(e) = writeln!(log, "{}", record.to_json_line(args.log_times))
-                    .and_then(|()| log.flush())
-            {
-                log_error.get_or_insert(e);
-            }
-        },
+        options.game.rules(),
+        &options.game.limits(),
+        |record| log.add(record),
     );
     print_summary(&tallies);
-    if let Some(e) = log_error {
-        return Err(format!("cannot write the log: {e}"));
-    }
-    if failures > 0 {
-        eprintln!(
-            "bsq-referee: warning: a player failed in {failures} of {} games (see the log \
-             for reasons); a failed subprocess forfeits every remaining game",
-            args.games
-        );
-        return Ok(ExitCode::FAILURE);
-    }
-    Ok(ExitCode::SUCCESS)
+    log.finish()
 }
 
 fn print_summary(tallies: &[Tally; 2]) {
@@ -150,16 +101,18 @@ mod tests {
     #[test]
     fn omitted_options_take_their_defaults() {
         let args = parse(&[]);
-        assert_eq!((args.games, args.seed, args.timeout_secs), (2, 0, 5));
-        assert_eq!(args.game.rules(), Rules::BRITISH_SQUARES);
-        assert_eq!(args.game.limits(), SearchLimits::default());
-        assert!(args.log.is_none() && !args.log_times);
+        let series = args.series;
+        assert_eq!((args.games, series.seed, series.timeout_secs), (2, 0, 5));
+        assert_eq!(series.game.rules(), Rules::BRITISH_SQUARES);
+        assert_eq!(series.game.limits(), SearchLimits::default());
+        assert!(series.log.is_none() && !series.log_times);
     }
 
     #[test]
     fn komi_overrides_only_komi() {
         for komi in [3, -3] {
             let rules = parse(&["--rules", "donuts", "--komi", &komi.to_string()])
+                .series
                 .game
                 .rules();
             assert_eq!(

@@ -1,5 +1,7 @@
 //! The value of every position under perfect play.
 
+use std::sync::LazyLock;
+
 use bsq_core::{Position, PositionKey, Rules, Side, Topology};
 
 use crate::game_tree::fold_game_tree;
@@ -24,6 +26,18 @@ impl Solution {
         let mut margins = PositionMap::new();
         solve(&Position::new(Rules { topology, komi: 0 }), &mut margins);
         Self { topology, margins }
+    }
+
+    /// The solution of the variant with this topology, computed when first asked
+    /// for and then kept until the program ends. For British Squares that takes
+    /// about ten seconds with optimization.
+    pub fn shared(topology: Topology) -> &'static Self {
+        static PLANE: LazyLock<Solution> = LazyLock::new(|| Solution::compute(Topology::Plane));
+        static TORUS: LazyLock<Solution> = LazyLock::new(|| Solution::compute(Topology::Torus));
+        match topology {
+            Topology::Plane => &PLANE,
+            Topology::Torus => &TORUS,
+        }
     }
 
     /// The board of the variant this solves.

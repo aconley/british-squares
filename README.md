@@ -24,6 +24,28 @@ Tick "Show who controls each square" below the board to color the empty squares 
 
 `greedy` leaves you as few legal squares as it can, `random` plays anything, and `perfect` looks its moves up in the solved game. Every engine can also be played in the terminal, for example with `cargo run --release -p bsq-referee -- play --opponent medium`.
 
+## Comparing engines
+
+`bsq-referee tournament` plays every engine against every other, rates them, and grades their moves against perfect play:
+
+```sh
+cargo run --release -p bsq-referee -- tournament random greedy easy medium hard perfect
+```
+
+On British Squares, with 100 games between every two engines, this takes about half a minute and prints:
+
+```text
+player       Elo   wins  draws  losses  mistakes  points lost/move
+perfect:5   +315    304    196       0      0.0%             0.000
+hard:4      +267    250    250       0      0.0%             0.000
+medium:3    +173    218    201      81      6.4%             0.098
+easy:2       +26    147    164     189     10.8%             0.160
+greedy:1     -78    130     85     285     18.2%             0.253
+random:0    -703      1      4     495     52.0%             0.881
+```
+
+A mistake is a move that gives points away compared with perfect play. Elo depends on who else is playing, so compare ratings only within one table. Two engines that never make a mistake can still differ in Elo: `perfect` prefers moves that are hard to answer correctly, so it beats the weaker engines more often than `hard` does.
+
 ## Perfect play
 
 `bsq-oracle` solves either variant completely. The first player wins both by 2, which is why the second player gets a komi of 2.

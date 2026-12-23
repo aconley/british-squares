@@ -1,10 +1,11 @@
 //! `bsq-referee`: runs British Squares matches, or a game against you at the
-//! terminal. Subcommands: `match`, `play`.
+//! terminal. Subcommands: `match`, `tournament`, `play`.
 
 mod cli;
 mod human;
 mod match_command;
 mod play_command;
+mod tournament_command;
 
 use std::process::ExitCode;
 
@@ -12,6 +13,7 @@ use clap::{Parser, Subcommand};
 
 use crate::match_command::MatchArgs;
 use crate::play_command::PlayArgs;
+use crate::tournament_command::TournamentArgs;
 
 /// Runs British Squares matches, or a game against you at the terminal
 #[derive(Parser)]
@@ -38,6 +40,27 @@ enum Command {
     #[command(verbatim_doc_comment)]
     Match(MatchArgs),
 
+    /// Rate several players, and grade their moves against perfect play
+    ///
+    /// Every player meets every other in a series of games, taking turns to move
+    /// first. The table that is printed at the end has the best player on top:
+    ///
+    /// - Elo: the player's rating, worked out from the results. A player rated 200
+    ///   points above another is expected to score about 76% against it, counting
+    ///   a draw as half a win. The average is 0, so compare ratings only within one
+    ///   table.
+    /// - mistakes: how many of the player's moves gave points away, compared with
+    ///   perfect play. Passes are not counted.
+    /// - points lost/move: how many points a move gave away on average.
+    ///
+    /// To grade the moves, the game is solved first, which takes about ten seconds
+    /// for British Squares.
+    ///
+    /// A player SPEC is the same as for `match`, and failures are handled in the
+    /// same way.
+    #[command(verbatim_doc_comment)]
+    Tournament(TournamentArgs),
+
     /// Play a game at the terminal against a player
     ///
     /// Plays one game against a player SPEC: `random`, `greedy`, `easy`, `medium`,
@@ -57,6 +80,7 @@ enum Command {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Match(args) => match_command::run(args),
+        Command::Tournament(args) => tournament_command::run(args),
         Command::Play(args) => play_command::run(args),
     };
     match result {

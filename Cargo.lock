@@ -218,6 +218,7 @@ dependencies = [
  "bsq-protocol",
  "bsq-search",
  "clap",
+ "proptest",
  "serde",
  "serde_json",
 ]

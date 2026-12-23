@@ -162,6 +162,25 @@ pub struct Tally {
     pub losses: u32,
 }
 
+impl Tally {
+    /// The tally of a player that has not played yet.
+    pub(crate) fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            wins: 0,
+            draws: 0,
+            losses: 0,
+        }
+    }
+
+    /// Adds the games of `other`, another tally of the same player.
+    pub(crate) fn add(&mut self, other: &Self) {
+        self.wins += other.wins;
+        self.draws += other.draws;
+        self.losses += other.losses;
+    }
+}
+
 /// Plays `games` games between `a` and `b`, with `a` moving first in the
 /// even-numbered ones (counting from 0) and `b` in the odd ones. Calls
 /// `on_game` with each record as it finishes, and returns the tallies for `a`
@@ -182,13 +201,7 @@ pub fn run_series<'a>(
     limits: &SearchLimits,
     mut on_game: impl FnMut(&GameRecord),
 ) -> [Tally; 2] {
-    let new = |player: &dyn Player| Tally {
-        name: player.name().to_owned(),
-        wins: 0,
-        draws: 0,
-        losses: 0,
-    };
-    let mut tallies = [new(&*a), new(&*b)];
+    let mut tallies = [Tally::new(a.name()), Tally::new(b.name())];
     for game in 0..games {
         let a_first = game % 2 == 0;
         let record = if a_first {

@@ -1,9 +1,8 @@
 //! A player that looks its moves up in the exact solution.
 
 use std::cmp::Ordering;
-use std::sync::LazyLock;
 
-use bsq_core::{Move, Position, Rules, Topology};
+use bsq_core::{Move, Position, Rules};
 use bsq_players::{Game, Player, PlayerError, SearchLimits};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -42,7 +41,7 @@ impl Player for PerfectPlayer {
     }
 
     fn new_game(&mut self, rules: Rules) -> Result<(), PlayerError> {
-        shared_solution(rules.topology);
+        Solution::shared(rules.topology);
         Ok(())
     }
 
@@ -58,19 +57,9 @@ impl Player for PerfectPlayer {
         if position.legal_placements().is_empty() {
             return Ok(Some(Move::Pass));
         }
-        let solution = shared_solution(position.rules().topology);
+        let solution = Solution::shared(position.rules().topology);
         let moves = best_moves(solution, position);
         Ok(moves.choose(&mut self.rng).copied())
-    }
-}
-
-/// The solution of a variant, computed when first asked for.
-fn shared_solution(topology: Topology) -> &'static Solution {
-    static PLANE: LazyLock<Solution> = LazyLock::new(|| Solution::compute(Topology::Plane));
-    static TORUS: LazyLock<Solution> = LazyLock::new(|| Solution::compute(Topology::Torus));
-    match topology {
-        Topology::Plane => &PLANE,
-        Topology::Torus => &TORUS,
     }
 }
 
@@ -188,7 +177,7 @@ mod tests {
 
     /// The share of the replies in `position` that lose at least a point.
     fn share_of_mistakes(position: &Position) -> f64 {
-        let solution = shared_solution(RULES.topology);
+        let solution = Solution::shared(RULES.topology);
         let placements = position.legal_placements();
         if placements.is_empty() {
             return 0.0;
@@ -208,7 +197,7 @@ mod tests {
         fn no_move_gives_a_point_away(seed in any::<u64>(), plies in 0..15usize) {
             let game = random_game(seed, plies);
             if let Some(mv) = choose(&mut PerfectPlayer::new(seed), &game) {
-                let solution = shared_solution(RULES.topology);
+                let solution = Solution::shared(RULES.topology);
                 let position = game.position();
                 prop_assert_eq!(
                     margin(solution, &after(position, mv)),
@@ -227,7 +216,7 @@ mod tests {
             prop_assume!(!position.legal_placements().is_empty());
             let chosen = choose(&mut PerfectPlayer::new(seed), &game).unwrap();
             let chosen = share_of_mistakes(&after(position, chosen));
-            let solution = shared_solution(RULES.topology);
+            let solution = Solution::shared(RULES.topology);
             for square in position.legal_placements() {
                 let other = after(position, Move::Place(square));
                 if margin(solution, &other) == margin(solution, position) {
