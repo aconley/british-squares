@@ -5,7 +5,7 @@ version = "0.1.0"
 license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
-    # Will also provide the library that runs the net in the Rust programs.
+    # Also provides the library that runs the net in the Rust programs.
     "onnxruntime>=1.32",
     "torch>=2.15",
     # PyTorch needs these two to export a net.

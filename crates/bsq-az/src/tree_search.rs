@@ -34,7 +34,7 @@ use std::num::NonZeroU32;
 
 use bsq_core::{Move, Outcome, Position, Square};
 
-use crate::{Evaluator, Judgment, NetInput};
+use crate::{Evaluator, EvaluatorError, Judgment, NetInput};
 
 /// How much the search explores moves that it has tried rarely: `C` in the
 /// module documentation.
@@ -54,20 +54,21 @@ pub struct TreeSearchResult {
 }
 
 /// Searches `position` with this many simulations, after judging `position`
-/// itself. The same evaluator answers always give the same result.
+/// itself. The same evaluator answers always give the same result. Fails if the
+/// evaluator does.
 pub fn search_tree(
     position: &Position,
     evaluator: &mut impl Evaluator,
     simulations: NonZeroU32,
-) -> TreeSearchResult {
+) -> Result<TreeSearchResult, EvaluatorError> {
     let mut tree = Tree::new(*position);
     for _ in 0..=simulations.get() {
         if let Some(leaf) = tree.find_leaf() {
-            let judgment = evaluator.evaluate(&NetInput::new(&leaf.position));
-            tree.expand(leaf, &judgment);
+            let judgments = evaluator.evaluate(&[NetInput::new(&leaf.position)])?;
+            tree.expand(leaf, &judgments[0]);
         }
     }
-    tree.result()
+    Ok(tree.result())
 }
 
 /// A move in the tree, and the position after it. The root stands for the
@@ -249,12 +250,12 @@ impl Tree {
 
 #[cfg(test)]
 mod tests {
-    use bsq_core::{Rules, Side, Topology};
+    use bsq_core::{Bitboard, Rules, Side, Topology};
     use bsq_oracle::Solution;
     use proptest::prelude::*;
 
     use super::*;
-    use crate::evaluator::UniformEvaluator;
+    use crate::evaluator::{JudgeWith, uniform_judgment};
 
     fn simulations(count: u32) -> NonZeroU32 {
         NonZeroU32::new(count).unwrap()
@@ -274,18 +275,14 @@ mod tests {
 
     /// Finds every placement equally promising, and is sure that whoever has a
     /// piece on `prize` wins.
-    struct WantsSquare {
-        prize: Square,
-    }
-
-    impl Evaluator for WantsSquare {
-        fn evaluate(&mut self, input: &NetInput) -> Judgment {
-            let has = |pieces: bsq_core::Bitboard| f32::from(u8::from(pieces.contains(self.prize)));
+    fn wants_square(prize: Square) -> impl Evaluator {
+        JudgeWith(move |input: &NetInput| {
+            let has = |pieces: Bitboard| f32::from(u8::from(pieces.contains(prize)));
             Judgment {
                 value: has(input.own_pieces) - has(input.opponent_pieces),
-                ..UniformEvaluator.evaluate(input)
+                ..uniform_judgment(input)
             }
-        }
+        })
     }
 
     #[test]
@@ -294,60 +291,48 @@ mod tests {
         // who does it, whichever player that is, and that the other then has it
         // against them.
         for moves in ["", "a1"] {
-            let mut evaluator = WantsSquare {
-                prize: square("d4"),
-            };
+            let mut evaluator = wants_square(square("d4"));
             let position = after(Rules::BRITISH_SQUARES, moves);
-            let result = search_tree(&position, &mut evaluator, simulations(500));
+            let result = search_tree(&position, &mut evaluator, simulations(500)).unwrap();
             assert_eq!(result.best_move, Some(Move::Place(square("d4"))));
             assert!(result.value > 0.5, "{result:?}");
         }
-        let mut evaluator = WantsSquare {
-            prize: square("d4"),
-        };
+        let mut evaluator = wants_square(square("d4"));
         let taken = after(Rules::BRITISH_SQUARES, "d4");
-        let result = search_tree(&taken, &mut evaluator, simulations(50));
+        let result = search_tree(&taken, &mut evaluator, simulations(50)).unwrap();
         assert_eq!(result.value, -1.0);
     }
 
     /// Expects draws, and is sure that `favorite` is the best placement if it is
     /// legal.
-    struct Prefers {
-        favorite: Square,
-    }
-
-    impl Evaluator for Prefers {
-        fn evaluate(&mut self, input: &NetInput) -> Judgment {
-            if !input.own_open.contains(self.favorite) {
-                return UniformEvaluator.evaluate(input);
+    fn prefers(favorite: Square) -> impl Evaluator {
+        JudgeWith(move |input: &NetInput| {
+            if !input.own_open.contains(favorite) {
+                return uniform_judgment(input);
             }
             let mut policy = [0.0; Square::COUNT];
-            policy[self.favorite.index()] = 1.0;
+            policy[favorite.index()] = 1.0;
             Judgment { policy, value: 0.0 }
-        }
+        })
     }
 
     #[test]
     fn promising_moves_get_the_most_simulations() {
         let favorite = square("b4");
         let position = Position::new(Rules::BRITISH_DONUTS);
-        let result = search_tree(&position, &mut Prefers { favorite }, simulations(40));
+        let result = search_tree(&position, &mut prefers(favorite), simulations(40)).unwrap();
         assert_eq!(result.best_move, Some(Move::Place(favorite)));
         assert!(result.policy[favorite.index()] > 0.9, "{result:?}");
     }
 
     #[test]
     fn a_player_who_must_pass_passes_without_being_judged() {
-        /// Checks that it is only asked about positions with a placement.
-        struct Strict;
-        impl Evaluator for Strict {
-            fn evaluate(&mut self, input: &NetInput) -> Judgment {
-                assert!(!input.own_open.is_empty());
-                UniformEvaluator.evaluate(input)
-            }
-        }
+        let mut strict = JudgeWith(|input: &NetInput| {
+            assert!(!input.own_open.is_empty());
+            uniform_judgment(input)
+        });
         let position = after(Rules::BRITISH_SQUARES, "e2 c5 e4 d1 c2 a3 b4 d3 a5 d5 a1");
-        let result = search_tree(&position, &mut Strict, simulations(100));
+        let result = search_tree(&position, &mut strict, simulations(100)).unwrap();
         assert_eq!(result.best_move, Some(Move::Pass));
         assert_eq!(result.policy, [0.0; Square::COUNT]);
     }
@@ -361,10 +346,24 @@ mod tests {
                 ..Rules::BRITISH_SQUARES
             };
             let end = after(rules, "e2 c5 e4 d1 c2 a3 b4 d3 a5 d5 a1 pass b1 pass b2");
-            let result = search_tree(&end, &mut UniformEvaluator, simulations(10));
+            let result =
+                search_tree(&end, &mut JudgeWith(uniform_judgment), simulations(10)).unwrap();
             assert_eq!(result.best_move, None);
             assert_eq!(result.value, value_for_o);
         }
+    }
+
+    #[test]
+    fn a_failing_evaluator_stops_the_search() {
+        struct Broken;
+        impl Evaluator for Broken {
+            fn evaluate(&mut self, _: &[NetInput]) -> Result<Vec<Judgment>, EvaluatorError> {
+                Err(EvaluatorError("broken".to_owned()))
+            }
+        }
+        let position = Position::new(Rules::BRITISH_SQUARES);
+        let result = search_tree(&position, &mut Broken, simulations(10));
+        assert_eq!(result, Err(EvaluatorError("broken".to_owned())));
     }
 
     /// Positions of British Donuts in which at most five squares are still open
@@ -397,7 +396,7 @@ mod tests {
         fn late_in_the_game_it_keeps_the_best_result(position in late_positions()) {
             // Even an evaluator that knows nothing is enough here, because the
             // search reaches the end of the game.
-            let result = search_tree(&position, &mut UniformEvaluator, simulations(2000));
+            let result = search_tree(&position, &mut JudgeWith(uniform_judgment), simulations(2000)).unwrap();
             let result_of = |position: &Position| {
                 let margin = Solution::shared(Topology::Torus)
                     .margin_before_komi(position)
@@ -414,7 +413,7 @@ mod tests {
             position in late_positions(),
             count in 1_u32..200,
         ) {
-            let policy = search_tree(&position, &mut UniformEvaluator, simulations(count)).policy;
+            let policy = search_tree(&position, &mut JudgeWith(uniform_judgment), simulations(count)).unwrap().policy;
             prop_assert!((policy.iter().sum::<f32>() - 1.0).abs() < 1e-4);
             for square in Square::all() {
                 if !position.legal_placements().contains(square) {

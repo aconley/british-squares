@@ -57,3 +57,8 @@ jobs:
       - run: uv run ruff check
       - run: uv run mypy bsq_trainer tests
       - run: uv run pytest
+      # These need both languages: a net made in Python, run from Rust.
+      - run: rustup toolchain install
+        working-directory: .
+      - run: cargo test -p bsq-az --test net_evaluator --locked -- --ignored
+        working-directory: .

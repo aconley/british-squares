@@ -6,16 +6,19 @@
 //!
 //! - [`search_tree`], the tree search, which asks an [`Evaluator`] about each
 //!   position;
+//! - [`NetEvaluator`], which answers with a neural net;
 //! - what is exchanged with the trainer: [`NetInput`] is what the net sees of a
 //!   position, and [`write_records`] saves what it should learn from finished
 //!   games, to be read with NumPy.
 
 mod evaluator;
+mod net_evaluator;
 mod net_input;
 mod record;
 mod tree_search;
 
-pub use evaluator::{Evaluator, Judgment};
+pub use evaluator::{Evaluator, EvaluatorError, Judgment};
+pub use net_evaluator::{NetEvaluator, OnnxRuntime};
 pub use net_input::NetInput;
 pub use record::{TrainingRecord, write_records};
 pub use tree_search::{TreeSearchResult, search_tree};
