@@ -159,6 +159,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bsq-az"
+version = "0.1.0"
+dependencies = [
+ "bsq-core",
+]
+
+[[package]]
 name = "bsq-core"
 version = "0.1.0"
 dependencies = [

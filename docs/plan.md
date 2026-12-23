@@ -118,11 +118,11 @@ The work splits into 31 commits. Each one is a single logical change, and most l
 | 20 | Alpha-beta | Iterative deepening and time control | Deepening loop, time and depth limits, `info` lines, and `easy`, `medium` and `hard` players for the engine, the referee and the browser UI, which differ in how far ahead they look (1 ply, 5 plies, no limit); the UI shows how the engine expects the game to end | 300 |
 | 21 | UI | Control view | A checkbox that colors the empty squares where only one side can still place; the server works them out | 80 |
 | 22 | Evaluation | Grading and ratings | Grading against the oracle (blunder rate, points lost per move), round-robin tournaments, Elo table | 300 |
-| 23 | AlphaZero | Encoding and records | Input planes (including komi), policy indexing, symmetric copies, self-play record format | 250 |
+| 23 | AlphaZero | Encoding and records | What the net sees of a position (including komi), and the file of training records that self-play writes and the trainer reads | 150 |
 | 24 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
 | 25 | AlphaZero | ONNX inference | `ort` evaluator, choosing CPU, CoreML or CUDA, batching positions | 250 |
 | 26 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
-| 27 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, three heads | 300 |
+| 27 | AlphaZero | Python net and data | Python package, data loader with symmetries, residual net with circular padding for the torus, four heads | 300 |
 | 28 | AlphaZero | Training and export | Losses, optimizer, checkpoints, ONNX export, check that Rust and PyTorch outputs match | 300 |
 | 29 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
 | 30 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
@@ -135,13 +135,14 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 **Net.** A small residual CNN on the 5x5 board. Donuts uses circular padding, so the convolutions wrap exactly like the torus.
 
 - Inputs: own pieces, opponent pieces, squares each side may still use, and a constant plane holding komi.
-- Policy head: 26 outputs (25 squares plus pass), illegal moves masked out.
+- Policy head: 25 outputs, one for each square, illegal moves masked out. A pass needs none, because a player passes only when it has no other move.
 - Value head: win/draw/loss probabilities. MCTS uses this.
-- Score head (auxiliary): a probability distribution over the final margin before komi, about 51 bins. It gives a denser training signal, and W/D/L at any komi can be read from it: P(win) = P(margin > komi).
+- Ownership head (auxiliary): for each square, the chance that each player holds it at the end of the game. It gives 25 training signals per position instead of one, and the score is just the number of squares each side holds.
+- Score head (auxiliary): a probability distribution over the final margin before komi, about 51 bins. It gives a denser training signal, and W/D/L at any komi can be read from it. With margin and komi both counted for the player to move, P(win) = P(margin + komi > 0).
 
 **Handling variable komi.** A net trained at one komi is miscalibrated at another, because it learned "win probability given +2". The fix, as in KataGo, is to make komi an input and draw it from a range around the fair value (about ±4) in each self-play game. The policy then learns how to play when it needs a bigger or smaller margin.
 
-**Training loop.** Rust self-play workers write games to disk, the PyTorch trainer reads a window of recent games and exports a new net, and an evaluation step adopts it if it beats the current one. Each position is stored with its 8 (plane) or 200 (torus) symmetric copies, or a random one is sampled.
+**Training loop.** Rust self-play workers write games to disk, the PyTorch trainer reads a window of recent games and exports a new net, and an evaluation step adopts it if it beats the current one. Each position is stored once. The trainer's data loader turns it by a random one of the 8 (plane) or 200 (torus) symmetries each time it is used.
 
 **Inference.** The net is exported to ONNX and run in Rust with ONNX Runtime (`ort`). It picks CUDA, Apple CoreML or plain CPU at startup. A 5x5 net is small enough that CPU play on a laptop should be fine.
 
@@ -149,6 +150,7 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 
 - Baseline: fixed komi, no score head.
 - Then: komi input with random komi, plus the score head.
+- Then: the ownership head, to see how much it speeds up learning.
 - Compare: accuracy at the training komi and at other komi values.
 
 ## UI
