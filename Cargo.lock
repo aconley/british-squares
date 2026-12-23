@@ -163,6 +163,10 @@ name = "bsq-az"
 version = "0.1.0"
 dependencies = [
  "bsq-core",
+ "bsq-oracle",
+ "bsq-players",
+ "bsq-referee",
+ "proptest",
 ]
 
 [[package]]

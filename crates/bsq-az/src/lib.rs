@@ -2,12 +2,20 @@
 //! style of AlphaZero: a neural net judges positions, a tree search uses those
 //! judgments to choose moves, and the games it plays train the next net.
 //!
-//! This crate is the Rust side. So far it holds what the two sides exchange:
-//! [`NetInput`] is what the net sees of a position, and [`write_records`] saves
-//! what it should learn from finished games, for the trainer to read with NumPy.
+//! This crate is the Rust side. So far it holds:
+//!
+//! - [`search_tree`], the tree search, which asks an [`Evaluator`] about each
+//!   position;
+//! - what is exchanged with the trainer: [`NetInput`] is what the net sees of a
+//!   position, and [`write_records`] saves what it should learn from finished
+//!   games, to be read with NumPy.
 
+mod evaluator;
 mod net_input;
 mod record;
+mod tree_search;
 
+pub use evaluator::{Evaluator, Judgment};
 pub use net_input::NetInput;
 pub use record::{TrainingRecord, write_records};
+pub use tree_search::{TreeSearchResult, search_tree};

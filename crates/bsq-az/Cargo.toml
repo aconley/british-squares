@@ -10,5 +10,11 @@ publish.workspace = true
 [dependencies]
 bsq-core = { path = "../bsq-core" }
 
+[dev-dependencies]
+bsq-oracle = { path = "../bsq-oracle" }
+bsq-players = { path = "../bsq-players" }
+bsq-referee = { path = "../bsq-referee" }
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true
