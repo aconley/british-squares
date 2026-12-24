@@ -1,3 +1,4 @@
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -6,16 +7,19 @@ import pytest
 import torch
 
 from bsq_trainer.export import export_net
-from bsq_trainer.net import BoardNet, RulesPreset
+from bsq_trainer.net import BoardNet, RulesPreset, TrunkDesign
+from tests.weights import fill_empty_weights
 
 
-@pytest.fixture(scope="module", params=list(RulesPreset))
+@pytest.fixture(scope="module", params=itertools.product(RulesPreset, TrunkDesign), ids="-".join)
 def exported(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> tuple[BoardNet, onnxruntime.InferenceSession]:
     """A net in training, and the same net read back from its file."""
     torch.manual_seed(1)
-    net = BoardNet(request.param, channels=8, blocks=2)
+    rules, design = request.param
+    net = BoardNet(rules, channels=8, blocks=2, design=design)
+    fill_empty_weights(net)
     # In training, batch normalization also remembers averages, and uses them to play.
     net(torch.randn(16, 5, 5, 5))
     path: Path = tmp_path_factory.mktemp("net") / "net.onnx"

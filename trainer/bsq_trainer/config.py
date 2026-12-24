@@ -6,10 +6,19 @@ that differ from the defaults below, except for the variant.
 
 import tomllib
 from pathlib import Path
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, PositiveFloat, PositiveInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 
-from bsq_trainer.net import RulesPreset
+from bsq_trainer.net import ATTENTION_HEADS, RulesPreset, TrunkDesign
 
 
 class Config(BaseModel):
@@ -21,6 +30,8 @@ class Config(BaseModel):
     # The variant to learn.
     rules: RulesPreset
 
+    # What the net is made of.
+    design: TrunkDesign = TrunkDesign.CONVOLUTIONAL
     # The size of the net: how many features it keeps for each square, and how many
     # residual blocks it has.
     channels: PositiveInt = 32
@@ -50,6 +61,14 @@ class Config(BaseModel):
 
     # Picks the random choices.
     seed: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _check_attention_heads(self) -> Self:
+        if self.design is TrunkDesign.TRANSFORMER and self.channels % ATTENTION_HEADS != 0:
+            raise ValueError(
+                f"the channels of a transformer must be a multiple of {ATTENTION_HEADS}"
+            )
+        return self
 
 
 def read_config(file: Path) -> Config:

@@ -53,7 +53,7 @@ def learn(folder: Path, config: Config, rounds: int, device: str) -> None:
     _check_config(folder / "config.json", config)
 
     torch.manual_seed(config.seed)
-    net = BoardNet(config.rules, config.channels, config.blocks).to(device)
+    net = BoardNet(config.rules, config.channels, config.blocks, config.design).to(device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=config.learning_rate)
     checkpoint = folder / "checkpoint.pt"
     done = 0

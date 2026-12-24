@@ -1,15 +1,18 @@
 import numpy as np
+import pytest
 import torch
 
-from bsq_trainer.net import BoardNet, NetOutput, RulesPreset
+from bsq_trainer.net import BoardNet, NetOutput, RulesPreset, TrunkDesign
 from bsq_trainer.self_play_examples import make_examples, symmetries
 from bsq_trainer.self_train import Losses, LossWeights, train
 from tests.records import one_record
 
 
-def train_on_one_position(weights: LossWeights, steps: int) -> tuple[BoardNet, Losses]:
+def train_on_one_position(
+    weights: LossWeights, steps: int, design: TrunkDesign = TrunkDesign.CONVOLUTIONAL
+) -> tuple[BoardNet, Losses]:
     torch.manual_seed(0)
-    net = BoardNet(RulesPreset.SQUARES, channels=16, blocks=1)
+    net = BoardNet(RulesPreset.SQUARES, channels=16, blocks=1, design=design)
     optimizer = torch.optim.AdamW(net.parameters(), lr=0.01)
     rng = np.random.default_rng(0)
     train(net, optimizer, one_record(), steps, 32, weights, rng)
@@ -17,8 +20,9 @@ def train_on_one_position(weights: LossWeights, steps: int) -> tuple[BoardNet, L
     return net, losses
 
 
-def test_net_learns_every_output() -> None:
-    _, losses = train_on_one_position(LossWeights(), steps=150)
+@pytest.mark.parametrize("design", TrunkDesign)
+def test_net_learns_every_output(design: TrunkDesign) -> None:
+    _, losses = train_on_one_position(LossWeights(), 150, design)
     # The policy can't get below the entropy of the shares 1/4 and 3/4.
     assert abs(losses.policy - 0.562) < 0.05
     assert losses.result < 0.05

@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from bsq_trainer.config import Config, read_config
-from bsq_trainer.net import RulesPreset
+from bsq_trainer.net import RulesPreset, TrunkDesign
 
 CONFIGS = Path(__file__).parents[1] / "configs"
 
@@ -31,3 +31,15 @@ def test_misspelled_and_impossible_settings_are_refused(line: str, tmp_path: Pat
 def test_a_saved_config_can_be_read_back() -> None:
     config = Config(rules=RulesPreset.SQUARES, learning_rate=0.003)
     assert Config.model_validate_json(config.model_dump_json()) == config
+
+
+def test_a_run_from_before_there_were_designs_is_convolutional() -> None:
+    config = Config.model_validate_json('{"rules": "squares", "channels": 64}')
+    assert config.design is TrunkDesign.CONVOLUTIONAL
+
+
+def test_transformer_channels_must_divide_among_the_heads(tmp_path: Path) -> None:
+    file = tmp_path / "wrong.toml"
+    file.write_text('rules = "squares"\ndesign = "transformer"\nchannels = 10\n')
+    with pytest.raises(ValidationError, match="multiple of 4"):
+        read_config(file)

@@ -92,7 +92,7 @@ Six stages, each ending with something we can run or measure. Both variants go t
 
 ## Commit plan
 
-The work splits into 32 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
+The work splits into 33 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
 
 | # | Stage | Commit | What it contains | Est. lines |
 | --- | --- | --- | --- | --- |
@@ -126,14 +126,15 @@ The work splits into 32 commits. Each one is a single logical change, and most l
 | 28 | AlphaZero | Training | Examples from the self-play files, turned by random symmetries; losses for the four outputs | 200 |
 | 29 | AlphaZero | Training loop | Rounds of play, train, export and grade against the oracle, with settings for the experiments, that can be interrupted | 350 |
 | 30 | AlphaZero | Training on a rented GPU | Self-play and grading on an NVIDIA GPU, and a script that runs the training at Modal | 150 |
-| 31 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
-| 32 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
+| 31 | AlphaZero | Transformer | A second design for the net, chosen in the settings of a run | 150 |
+| 32 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
+| 33 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
 ## AlphaZero design
 
 The agent is MCTS guided by a small convolutional net, trained by self-play. Each variant gets its own net. Self-play and play run in Rust, and training runs in PyTorch.
 
-**Net.** A small residual CNN on the 5x5 board. Donuts uses circular padding, so the convolutions wrap exactly like the torus.
+**Net.** A small residual CNN on the 5x5 board. Donuts uses circular padding, so the convolutions wrap exactly like the torus. As an experiment, a transformer can take the place of the convolutions. Its attention learns weights for the relative places of two squares, which also wrap on the torus.
 
 - Inputs: own pieces, opponent pieces, squares each side may still use, and a constant plane holding komi.
 - Policy head: 25 outputs, one for each square, illegal moves masked out. A pass needs none, because a player passes only when it has no other move.
@@ -152,6 +153,7 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 - Baseline: fixed komi, no score head.
 - Then: komi input with random komi, plus the score head.
 - Then: the ownership head, to see how much it speeds up learning.
+- Compare: a deeper search in self-play, larger nets, and a transformer with as many weights as a convolutional net.
 - Compare: accuracy at the training komi and at other komi values.
 - Compare: the net alone against the net with 50, 200 and 800 simulations, to see how much the search adds on such a small board.
 
