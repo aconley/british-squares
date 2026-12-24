@@ -25,4 +25,4 @@ pub use net_evaluator::{NetEvaluator, OnnxRuntime};
 pub use net_input::NetInput;
 pub use record::{TrainingRecord, write_records};
 pub use self_play::{SelfPlaySettings, play_against_itself};
-pub use tree_search::{TreeSearchResult, search_tree};
+pub use tree_search::{TreeSearchResult, search_tree, search_trees};

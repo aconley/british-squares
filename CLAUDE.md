@@ -97,7 +97,10 @@ text. Use the GitHub username `aconley` and the noreply address
   through it.
 - Name types by what they are for (`PlaneSymmetry`, `TorusSymmetry`), not by
   mechanism or by number.
-- Avoid generic type names: say what the thing is (`RulesPreset`, not `Variant`).
+- Avoid generic names for types and files: say what the thing is (`RulesPreset`,
+  not `Variant`; `self_play_examples.py`, not `examples.py`).
+- Python settings are pydantic models, read from files that name only what differs
+  from the defaults.
 - Return a struct with named fields rather than a pair.
 - `while` loops in const contexts get a one-line comment that `for` is not
   allowed there.

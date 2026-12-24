@@ -65,14 +65,38 @@ pub fn search_tree(
     evaluator: &mut impl Evaluator,
     simulations: NonZeroU32,
 ) -> Result<TreeSearchResult, EvaluatorError> {
-    let mut tree = Tree::new(*position);
+    let results = search_trees(std::slice::from_ref(position), evaluator, simulations)?;
+    Ok(results[0])
+}
+
+/// Searches each of `positions` like [`search_tree`], and returns the results in the
+/// same order. The searches run side by side and share batches for the evaluator,
+/// which is much faster with a net than one after the other.
+pub fn search_trees(
+    positions: &[Position],
+    evaluator: &mut impl Evaluator,
+    simulations: NonZeroU32,
+) -> Result<Vec<TreeSearchResult>, EvaluatorError> {
+    let mut trees: Vec<Tree> = positions.iter().copied().map(Tree::new).collect();
     for _ in 0..=simulations.get() {
-        if let Some(leaf) = tree.find_leaf() {
-            let judgments = evaluator.evaluate(&[NetInput::new(&leaf.position)])?;
-            tree.expand(leaf, &judgments[0]);
+        // The trees whose simulation ends in a finished game need nothing more.
+        let (waiting, leaves): (Vec<&mut Tree>, Vec<Leaf>) = trees
+            .iter_mut()
+            .filter_map(|tree| tree.find_leaf().map(|leaf| (tree, leaf)))
+            .unzip();
+        if leaves.is_empty() {
+            continue;
+        }
+        let inputs: Vec<NetInput> = leaves
+            .iter()
+            .map(|leaf| NetInput::new(&leaf.position))
+            .collect();
+        let judgments = evaluator.evaluate(&inputs)?;
+        for ((tree, leaf), judgment) in waiting.into_iter().zip(leaves).zip(&judgments) {
+            tree.expand(leaf, judgment);
         }
     }
-    Ok(tree.result())
+    Ok(trees.iter().map(Tree::result).collect())
 }
 
 /// A move in the tree, and the position after it. The root stands for the
@@ -399,6 +423,32 @@ mod tests {
         assert!((priors.iter().sum::<f32>() - 1.0).abs() < 1e-5);
         assert!(priors.iter().all(|&prior| prior >= 0.75 / 24.0));
         assert!(priors.iter().any(|&prior| prior > 1.5 / 24.0), "{priors:?}");
+    }
+
+    #[test]
+    fn searching_side_by_side_changes_nothing() {
+        let positions = [
+            after(Rules::BRITISH_SQUARES, "a1 c3 b1"),
+            after(Rules::BRITISH_DONUTS, "a1 c3"),
+            finished(),
+            after(Rules::BRITISH_SQUARES, ""),
+        ];
+        let mut evaluator = wants_square(square("d4"));
+        let together = search_trees(&positions, &mut evaluator, simulations(200)).unwrap();
+        for (position, result) in positions.iter().zip(together) {
+            let alone = search_tree(position, &mut evaluator, simulations(200)).unwrap();
+            assert_eq!(result, alone);
+        }
+    }
+
+    /// A game played to its end with the first legal move every time.
+    fn finished() -> Position {
+        let mut position = Position::new(Rules::BRITISH_SQUARES);
+        while !position.is_over() {
+            let first = position.legal_placements().iter().next();
+            position.play_unchecked(first.map_or(Move::Pass, Move::Place));
+        }
+        position
     }
 
     #[test]

@@ -59,10 +59,12 @@ cargo run --release -p bsq-oracle -- query --table target/donuts.table a1 b2
 
 The `perfect` engine plays from the same solution and never gives a point away. Choose it in the browser, or as an opponent in the terminal with `cargo run --release -p bsq-referee -- play --opponent perfect`. It solves the game itself when the first game starts, which takes about ten seconds for British Squares.
 
-## The neural net
+## Training a neural net
 
-An engine that learns by playing against itself is being built. Its net is defined and trained in Python, in `trainer/`, which needs [uv](https://docs.astral.sh/uv/) 0.11 or later. This installs PyTorch and the other packages (over 5 GB on Linux, where they include GPU support), and writes a net with random weights to `trainer/untrained.onnx`:
+`trainer/` teaches a neural net to play by letting it play against itself, in the style of AlphaZero. It starts knowing only the rules. This needs Rust and [uv](https://docs.astral.sh/uv/) 0.11 or later, which installs PyTorch and the other packages the first time (over 5 GB on Linux, where they include GPU support):
 
 ```sh
-uv run --directory trainer python -m bsq_trainer.export --rules squares untrained.onnx
+uv run --directory trainer python -m bsq_trainer.learn runs/donuts --config configs/donuts.toml --rounds 20
 ```
+
+After each round of games, it prints how often the net gives away a win or a draw in positions from random games, compared with the exact solution. The net gets no help from the solution. Everything is kept in `trainer/runs/donuts`. To go on after stopping, run the same command again. For more rounds, also raise `--rounds`. To try other settings, write another file like `trainer/configs/donuts.toml`; `trainer/bsq_trainer/config.py` explains what can go in it.

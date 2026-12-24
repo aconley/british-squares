@@ -62,3 +62,4 @@ jobs:
         working-directory: .
       - run: cargo test -p bsq-az --test net_evaluator --locked -- --ignored
         working-directory: .
+      - run: uv run python -m tests.check_learning

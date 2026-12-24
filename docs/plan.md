@@ -124,7 +124,7 @@ The work splits into 31 commits. Each one is a single logical change, and most l
 | 26 | AlphaZero | Run the net from Rust | `ort` evaluator, batching positions, check that Rust and PyTorch outputs match | 250 |
 | 27 | AlphaZero | Self-play | Many games side by side on one thread that share batches for the net, noise at the root, sampled openings, random komi, writing records | 250 |
 | 28 | AlphaZero | Training | Examples from the self-play files, turned by random symmetries; losses for the four outputs | 200 |
-| 29 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
+| 29 | AlphaZero | Training loop | Rounds of play, train, export and grade against the oracle, with settings for the experiments, that can be interrupted | 350 |
 | 30 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
 | 31 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
@@ -142,7 +142,7 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 
 **Handling variable komi.** A net trained at one komi is miscalibrated at another, because it learned "win probability given +2". The fix, as in KataGo, is to make komi an input and draw it from a range around the fair value (about ±4) in each self-play game. The policy then learns how to play when it needs a bigger or smaller margin.
 
-**Training loop.** Rust self-play writes games to disk, the PyTorch trainer reads a window of recent games and exports a new net, and an evaluation step adopts it if it beats the current one. Each position is stored once. The trainer's data loader turns it by a random one of the 8 (plane) or 200 (torus) symmetries each time it is used.
+**Training loop.** Rust self-play writes games to disk, the PyTorch trainer reads a window of recent games and exports a new net, which plays the next games. As in AlphaZero, the new net does not have to beat the old one first: that would take as long as playing the games to learn from, and grading against the oracle shows if something goes wrong. Each position is stored once. The trainer's data loader turns it by a random one of the 8 (plane) or 200 (torus) symmetries each time it is used.
 
 **Inference.** The net is exported to ONNX and run in Rust with ONNX Runtime (`ort`). The library comes from the `onnxruntime` Python package, so nothing is downloaded while Rust builds. It runs on the CPU at first; Apple CoreML and CUDA can follow if they turn out to be faster. A 5x5 net is small enough that CPU play on a laptop should be fine.
 

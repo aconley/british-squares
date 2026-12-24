@@ -1,5 +1,7 @@
 //! `bsq-az`: runs the parts of AlphaZero-style training that happen in Rust.
-//! Subcommand: `self-play`.
+//! Subcommands: `self-play`, `grade`.
+
+mod grade;
 
 use std::{
     fs::{self, File},
@@ -9,10 +11,14 @@ use std::{
     process::ExitCode,
 };
 
-use bsq_az::{NetEvaluator, OnnxRuntime, SelfPlaySettings, play_against_itself, write_records};
+use bsq_az::{
+    EvaluatorError, NetEvaluator, OnnxRuntime, SelfPlaySettings, play_against_itself, write_records,
+};
 use bsq_core::Rules;
 use clap::{Args, Parser, Subcommand, ValueEnum, value_parser};
 use rand::{SeedableRng, rngs::StdRng};
+
+use crate::grade::{find_solved_positions, mistakes_with_search, mistakes_without_search};
 
 /// Plays British Squares with a neural net, to train the next one
 #[derive(Parser)]
@@ -26,6 +32,13 @@ struct Cli {
 enum Command {
     /// Let a net play against itself, and save what there is to learn from it
     SelfPlay(SelfPlay),
+
+    /// Measure how often a net gives away a win or a draw
+    ///
+    /// The net has to find a move in positions from random games in which some
+    /// moves are mistakes, and the exact solution checks it. Prints the share of
+    /// mistakes with the net alone, and with a search, as JSON.
+    Grade(Grade),
 }
 
 #[derive(Args)]
@@ -59,6 +72,20 @@ struct SelfPlay {
     /// The training file to write, replacing it if it exists.
     #[arg(long, value_name = "FILE")]
     out: PathBuf,
+}
+
+#[derive(Args)]
+struct Grade {
+    #[command(flatten)]
+    net: NetOptions,
+
+    /// How many positions to try. They are the same every time.
+    #[arg(long, default_value = "2000")]
+    positions: NonZeroUsize,
+
+    /// How many positions to look at for each move when searching.
+    #[arg(long, default_value = "100")]
+    simulations: NonZeroU32,
 }
 
 /// Which net to use, and how to run it.
@@ -107,6 +134,7 @@ impl NetOptions {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::SelfPlay(options) => self_play(&options),
+        Command::Grade(options) => grade(&options),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -142,6 +170,19 @@ fn self_play(options: &SelfPlay) -> Result<(), String> {
         .map_err(|error| failed(error.into_error()))?;
     fs::rename(&partial, &options.out).map_err(failed)?;
     println!("{} positions from {} games", records.len(), options.games);
+    Ok(())
+}
+
+fn grade(options: &Grade) -> Result<(), String> {
+    let mut evaluator = options.net.load()?;
+    let mut rng = StdRng::seed_from_u64(0);
+    let solved =
+        find_solved_positions(options.net.rules.rules(), options.positions.get(), &mut rng);
+    let failed = |error: EvaluatorError| error.to_string();
+    let without_search = mistakes_without_search(&solved, &mut evaluator).map_err(failed)?;
+    let with_search =
+        mistakes_with_search(&solved, &mut evaluator, options.simulations).map_err(failed)?;
+    println!(r#"{{"without_search": {without_search}, "with_search": {with_search}}}"#);
     Ok(())
 }
 
