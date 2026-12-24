@@ -12,7 +12,8 @@ use std::{
 };
 
 use bsq_az::{
-    EvaluatorError, NetEvaluator, OnnxRuntime, SelfPlaySettings, play_against_itself, write_records,
+    Device, EvaluatorError, NetEvaluator, OnnxRuntime, SelfPlaySettings, play_against_itself,
+    write_records,
 };
 use bsq_core::Rules;
 use clap::{Args, Parser, Subcommand, ValueEnum, value_parser};
@@ -103,6 +104,10 @@ struct NetOptions {
     /// where it is.
     #[arg(long, value_name = "FILE")]
     onnx_runtime: PathBuf,
+
+    /// What runs the net.
+    #[arg(long, value_enum, default_value_t = Device::Cpu)]
+    device: Device,
 }
 
 /// A named set of rules, chosen with `--rules`.
@@ -126,8 +131,13 @@ impl RulesPreset {
 impl NetOptions {
     fn load(&self) -> Result<NetEvaluator, String> {
         let runtime = OnnxRuntime::load(&self.onnx_runtime).map_err(|error| error.to_string())?;
-        NetEvaluator::load(&runtime, &self.net, self.rules.rules().topology)
-            .map_err(|error| error.to_string())
+        NetEvaluator::load(
+            &runtime,
+            &self.net,
+            self.rules.rules().topology,
+            self.device,
+        )
+        .map_err(|error| error.to_string())
     }
 }
 

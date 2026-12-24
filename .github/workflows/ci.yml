@@ -55,7 +55,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff format --check
       - run: uv run ruff check
-      - run: uv run mypy bsq_trainer tests
+      - run: uv run --group modal mypy bsq_trainer tests modal_app.py
       - run: uv run pytest
       # These need both languages: a net made in Python, run from Rust.
       - run: rustup toolchain install

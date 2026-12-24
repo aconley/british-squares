@@ -21,7 +21,7 @@ mod self_play;
 mod tree_search;
 
 pub use evaluator::{Evaluator, EvaluatorError, Judgment};
-pub use net_evaluator::{NetEvaluator, OnnxRuntime};
+pub use net_evaluator::{Device, NetEvaluator, OnnxRuntime};
 pub use net_input::NetInput;
 pub use record::{TrainingRecord, write_records};
 pub use self_play::{SelfPlaySettings, play_against_itself};

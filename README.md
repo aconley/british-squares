@@ -68,3 +68,26 @@ uv run --directory trainer python -m bsq_trainer.learn runs/donuts --config conf
 ```
 
 After each round of games, it prints how often the net gives away a win or a draw in positions from random games, compared with the exact solution. The net gets no help from the solution. Everything is kept in `trainer/runs/donuts`. To go on after stopping, run the same command again. For more rounds, also raise `--rounds`. To try other settings, write another file like `trainer/configs/donuts.toml`; `trainer/bsq_trainer/config.py` explains what can go in it.
+
+### On a rented graphics card
+
+On a computer with an NVIDIA graphics card and Linux, add `--device cuda`. Without one, [Modal](https://modal.com) rents them by the second. Create an account there, and connect this computer to it once:
+
+```sh
+uv run --directory trainer --group modal modal setup
+```
+
+Then start a run. The first time, Modal takes several minutes to install everything:
+
+```sh
+uv run --directory trainer --group modal modal run --detach modal_app.py --name squares-large --config configs/squares-large.toml --rounds 30
+```
+
+This costs between $1 and $2.50 an hour (December 2026), depending on which kind of card is free. The run goes on in the cloud even after Ctrl-C or when this computer is off, and stops after its last round, or after about six hours. The page that Modal links to when it starts shows what it prints, and can stop it. Once it has stopped, the same command goes on where it was, up to the number of `--rounds`. Don't start it again before that: both would write to the same folder.
+
+To copy the results to `trainer/runs/squares-large`, during the run or after it (this replaces a folder of that name):
+
+```sh
+mkdir -p trainer/runs
+uv run --directory trainer --group modal modal volume get --force bsq-runs squares-large runs
+```

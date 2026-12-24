@@ -20,5 +20,11 @@ def library_path() -> Path:
     return library
 
 
+def cuda_library_folders() -> list[Path]:
+    """Where NVIDIA's packages have the libraries that ONNX Runtime needs for its cards."""
+    site_packages = Path(onnxruntime.__file__).parents[1]
+    return sorted(site_packages.glob("nvidia/*/lib"))
+
+
 if __name__ == "__main__":
     print(library_path())

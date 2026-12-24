@@ -7,8 +7,10 @@
 use std::path::Path;
 
 use bsq_core::{Square, Topology};
+use clap::ValueEnum;
 use ort::{
     environment::Environment,
+    ep::{self, cuda::ConvAlgorithmSearch},
     session::{Session, SessionOutputs},
     value::TensorRef,
 };
@@ -17,6 +19,16 @@ use crate::{Evaluator, EvaluatorError, Judgment, NetInput};
 
 /// The probabilities that the net gives for the result: win, draw and loss.
 const RESULTS: usize = 3;
+
+/// What runs a net.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum Device {
+    /// The processor, with all of its cores.
+    Cpu,
+    /// An NVIDIA graphics card. Needs the version of ONNX Runtime for it, from the
+    /// Python package `onnxruntime-gpu`, and NVIDIA's CUDA libraries.
+    Cuda,
+}
 
 /// Microsoft's ONNX Runtime, loaded and ready to run nets. A process can load it
 /// only once, so all of its nets share one.
@@ -46,20 +58,29 @@ pub struct NetEvaluator {
 
 impl NetEvaluator {
     /// Reads the net in the ONNX file `net`, which must be for the variant with
-    /// this `topology`.
+    /// this `topology`, to run it on `device`. Fails if the device can't be used.
     ///
-    /// Each evaluator uses all processor cores for its calculations. That suits
-    /// one evaluator with large batches, but several at the same time would get in
-    /// each other's way.
+    /// On the CPU, each evaluator uses all processor cores for its calculations. That
+    /// suits one evaluator with large batches, but several at the same time would get
+    /// in each other's way.
     pub fn load(
         runtime: &OnnxRuntime,
         net: &Path,
         topology: Topology,
+        device: Device,
     ) -> Result<Self, EvaluatorError> {
-        let session = Session::builder(&runtime.environment)
-            .map_err(failed)?
-            .commit_from_file(net)
-            .map_err(failed)?;
+        let mut builder = Session::builder(&runtime.environment).map_err(failed)?;
+        if let Device::Cuda = device {
+            let cuda = ep::CUDA::default()
+                // By default, it tries out every algorithm whenever the size of the
+                // batch changes, which it often does near the end of self-play.
+                .with_conv_algorithm_search(ConvAlgorithmSearch::Heuristic)
+                .build()
+                // By default, it would quietly use the much slower CPU instead.
+                .error_on_failure();
+            builder = builder.with_execution_providers([cuda]).map_err(failed)?;
+        }
+        let session = builder.commit_from_file(net).map_err(failed)?;
 
         let expected = match topology {
             Topology::Plane => "squares",

@@ -12,7 +12,7 @@ use std::{
     sync::LazyLock,
 };
 
-use bsq_az::{Evaluator, NetEvaluator, NetInput, OnnxRuntime, search_tree};
+use bsq_az::{Device, Evaluator, NetEvaluator, NetInput, OnnxRuntime, search_tree};
 use bsq_core::{Position, Rules, Square, Topology};
 use bsq_players::{Game, Player, RandomPlayer, SearchLimits};
 
@@ -95,7 +95,8 @@ fn check_answers(name: &str, rules: Rules) {
     let positions = positions(rules);
     let inputs: Vec<_> = positions.iter().map(NetInput::new).collect();
     let reference = reference(name, name, &inputs);
-    let mut evaluator = NetEvaluator::load(&RUNTIME, &reference.net, rules.topology).unwrap();
+    let mut evaluator =
+        NetEvaluator::load(&RUNTIME, &reference.net, rules.topology, Device::Cpu).unwrap();
     let judgments = evaluator.evaluate(&inputs).unwrap();
     assert_eq!(judgments.len(), positions.len());
     assert_eq!(reference.policy.len(), positions.len() * Square::COUNT);
@@ -142,7 +143,8 @@ fn answers_match_pytorch_on_donuts() {
 fn a_net_with_random_weights_plays_a_legal_game() {
     let mut position = Position::new(Rules::BRITISH_SQUARES);
     let reference = reference("game", "squares", &inputs(Rules::BRITISH_SQUARES));
-    let mut evaluator = NetEvaluator::load(&RUNTIME, &reference.net, Topology::Plane).unwrap();
+    let mut evaluator =
+        NetEvaluator::load(&RUNTIME, &reference.net, Topology::Plane, Device::Cpu).unwrap();
     let simulations = NonZeroU32::new(50).unwrap();
     while let Some(mv) = search_tree(&position, &mut evaluator, simulations)
         .unwrap()
@@ -157,7 +159,8 @@ fn a_net_with_random_weights_plays_a_legal_game() {
 #[ignore = "needs the Python packages in trainer/"]
 fn a_net_for_the_other_variant_is_refused() {
     let reference = reference("wrong", "donuts", &inputs(Rules::BRITISH_DONUTS));
-    let error = NetEvaluator::load(&RUNTIME, &reference.net, Topology::Plane).unwrap_err();
+    let error =
+        NetEvaluator::load(&RUNTIME, &reference.net, Topology::Plane, Device::Cpu).unwrap_err();
     assert!(
         error.to_string().contains("for donuts, not for squares"),
         "{error}"

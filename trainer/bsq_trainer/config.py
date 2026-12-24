@@ -28,6 +28,9 @@ class Config(BaseModel):
 
     # How many games to play in each round.
     games: PositiveInt = 500
+    # How many of them to play at the same time, which decides how many positions the net
+    # judges at once. A graphics card needs many to be fast.
+    parallel_games: PositiveInt = 128
     # How many positions to look at for each move.
     simulations: PositiveInt = 100
     # How far the komi of a game may be from 2, up or down. No margin is over 25.

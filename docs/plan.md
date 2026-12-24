@@ -92,7 +92,7 @@ Six stages, each ending with something we can run or measure. Both variants go t
 
 ## Commit plan
 
-The work splits into 31 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
+The work splits into 32 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
 
 | # | Stage | Commit | What it contains | Est. lines |
 | --- | --- | --- | --- | --- |
@@ -125,8 +125,9 @@ The work splits into 31 commits. Each one is a single logical change, and most l
 | 27 | AlphaZero | Self-play | Many games side by side on one thread that share batches for the net, noise at the root, sampled openings, random komi, writing records | 250 |
 | 28 | AlphaZero | Training | Examples from the self-play files, turned by random symmetries; losses for the four outputs | 200 |
 | 29 | AlphaZero | Training loop | Rounds of play, train, export and grade against the oracle, with settings for the experiments, that can be interrupted | 350 |
-| 30 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
-| 31 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
+| 30 | AlphaZero | Training on a rented GPU | Self-play and grading on an NVIDIA GPU, and a script that runs the training at Modal | 150 |
+| 31 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
+| 32 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
 ## AlphaZero design
 
@@ -169,4 +170,4 @@ A TypeScript web app (React, built with Vite, board drawn in SVG) connects over 
 - Repository: aconley/british-squares (private, MIT), developed with jj, one PR per planned commit.
 - Heuristic evaluation for the alpha-beta engine: start simple and tune it in stage 5.
 - Komi range for self-play: ±4 around the fair value is a starting guess.
-- GPU for training: to settle once the training loop shows how much time the net takes. The Python tools and packages are managed with `uv`.
+- GPU for training: rented by the second at Modal, because self-play spends over 94% of its time in the net. NVIDIA only: ONNX Runtime does not run on TPUs. The Python tools and packages are managed with `uv`.

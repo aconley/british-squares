@@ -17,12 +17,17 @@ which is enough to try out the programs that use one.
 """
 
 import argparse
+import logging
 from pathlib import Path
 
 import torch
 from torch import Tensor, nn
 
 from bsq_trainer.net import BOARD_SIZE, INPUT_PLANES, BoardNet, RulesPreset
+
+# At every export, it warns that it can't handle nets that use `torchvision`, a package
+# that we neither use nor install. Its errors still show.
+logging.getLogger("torch.onnx._internal.exporter._registration").setLevel(logging.ERROR)
 
 
 class _PlayingNet(nn.Module):

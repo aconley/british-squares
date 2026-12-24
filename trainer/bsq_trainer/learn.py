@@ -39,7 +39,7 @@ import torch
 from bsq_trainer.config import Config, read_config
 from bsq_trainer.export import export_net
 from bsq_trainer.net import BoardNet
-from bsq_trainer.onnx_runtime import library_path
+from bsq_trainer.onnx_runtime import cuda_library_folders, library_path
 from bsq_trainer.self_play_examples import load_records
 from bsq_trainer.self_train import LossWeights, train
 
@@ -70,7 +70,7 @@ def learn(folder: Path, config: Config, rounds: int, device: str) -> None:
 
     for this_round in range(done + 1, rounds + 1):
         start = time.monotonic()
-        _play(folder, config, this_round)
+        _play(folder, config, this_round, device)
         played = time.monotonic()
 
         first = max(1, this_round + 1 - config.window)
@@ -92,7 +92,7 @@ def learn(folder: Path, config: Config, rounds: int, device: str) -> None:
             "round": this_round,
             "positions": new_positions,
             "losses": dataclasses.asdict(losses),
-            "mistakes": _grade(folder, config, this_round),
+            "mistakes": _grade(folder, config, this_round, device),
             "seconds": {"play": round(played - start), "train": round(trained - played)},
         }
         with (folder / "log.jsonl").open("a") as log:
@@ -125,37 +125,40 @@ def _forget_unfinished_round(log: Path, done: int) -> None:
         log.write_text("".join(lines[:done]))
 
 
-def _play(folder: Path, config: Config, this_round: int) -> None:
+def _play(folder: Path, config: Config, this_round: int, device: str) -> None:
     _run_bsq_az(
         "self-play",
-        *_net_options(folder, config, this_round - 1),
+        *_net_options(folder, config, this_round - 1, device),
         f"--simulations={config.simulations}",
         f"--komi-spread={config.komi_spread}",
         f"--games={config.games}",
+        f"--parallel-games={config.parallel_games}",
         # Different for each round, and for runs with different seeds.
         f"--seed={config.seed * 1_000_000 + this_round}",
         f"--out={_games_file(folder, this_round)}",
     )
 
 
-def _grade(folder: Path, config: Config, this_round: int) -> dict[str, float]:
+def _grade(folder: Path, config: Config, this_round: int, device: str) -> dict[str, float]:
     """The share of mistakes without and with a search.
 
     It uses the same positions and simulations whatever the settings of the run, so
     that the grades of different runs can be compared.
     """
     grade: dict[str, float] = json.loads(
-        _run_bsq_az("grade", *_net_options(folder, config, this_round))
+        _run_bsq_az("grade", *_net_options(folder, config, this_round, device))
     )
     return grade
 
 
-def _net_options(folder: Path, config: Config, this_round: int) -> list[str]:
+def _net_options(folder: Path, config: Config, this_round: int, device: str) -> list[str]:
     """The options that playing and grading have in common."""
     return [
         f"--net={_net_file(folder, this_round)}",
         f"--rules={config.rules}",
         f"--onnx-runtime={library_path()}",
+        # On a Mac, only the training uses the graphics card (mps).
+        f"--device={'cuda' if device == 'cuda' else 'cpu'}",
     ]
 
 
@@ -163,8 +166,15 @@ def _run_bsq_az(*arguments: str) -> str:
     """Runs the Rust program, after building it if necessary."""
     manifest = f"--manifest-path={REPOSITORY / 'Cargo.toml'}"
     cargo = ["cargo", "run", manifest, "--quiet", "--release", "--locked", "--package=bsq-az"]
+    # Where Linux looks for the libraries that ONNX Runtime loads to use a graphics card.
+    libraries = [*map(str, cuda_library_folders()), os.environ.get("LD_LIBRARY_PATH", "")]
+    environment = os.environ | {"LD_LIBRARY_PATH": ":".join(filter(None, libraries))}
     return subprocess.run(
-        [*cargo, "--", *arguments], check=True, stdout=subprocess.PIPE, text=True
+        [*cargo, "--", *arguments],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=environment,
     ).stdout
 
 
@@ -195,7 +205,12 @@ def main() -> None:
     parser.add_argument("folder", type=Path, help="where to keep everything about the run")
     parser.add_argument("--config", type=Path, required=True, help="a TOML file with the settings")
     parser.add_argument("--rounds", type=int, default=30, help="how many rounds to run in all")
-    parser.add_argument("--device", default="cpu", help="where to train: cpu, mps or cuda")
+    parser.add_argument(
+        "--device",
+        default="cpu",
+        choices=["cpu", "mps", "cuda"],
+        help="what runs the net; with mps, only for training",
+    )
     args = parser.parse_args()
     try:
         config = read_config(args.config)

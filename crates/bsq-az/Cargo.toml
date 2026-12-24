@@ -14,7 +14,7 @@ clap = { version = "4.6", features = ["derive", "wrap_help"] }
 # Runs the neural net, with Microsoft's ONNX Runtime. There is no final release
 # of 2.0 yet, so the version is fixed. Without its default features, it loads the
 # library from a file that we name, instead of downloading one while it builds.
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "cuda"] }
 rand = "0.10"
 
 [dev-dependencies]
