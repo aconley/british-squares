@@ -11,12 +11,12 @@ use crate::NetInput;
 /// from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrainingRecord {
-    input: NetInput,
-    policy: [f32; Square::COUNT],
+    pub(crate) input: NetInput,
+    pub(crate) policy: [f32; Square::COUNT],
     /// The pieces of the player to move when the game ended.
-    own_pieces_at_end: Bitboard,
+    pub(crate) own_pieces_at_end: Bitboard,
     /// The opponent's pieces when the game ended.
-    opponent_pieces_at_end: Bitboard,
+    pub(crate) opponent_pieces_at_end: Bitboard,
 }
 
 impl TrainingRecord {

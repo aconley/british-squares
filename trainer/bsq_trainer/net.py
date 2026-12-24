@@ -150,13 +150,25 @@ class _ResidualBlock(nn.Module):
 
 def _neighborhood_layer(rules: RulesPreset, inputs: int, outputs: int) -> nn.Conv2d:
     """A layer in which each square sees itself and the eight squares around it."""
-    return nn.Conv2d(
-        inputs,
-        outputs,
-        kernel_size=3,
-        padding=1,
-        # Beyond the edge there is nothing, or the opposite edge.
-        padding_mode="circular" if rules is RulesPreset.DONUTS else "zeros",
-        # The batch normalization that follows adds its own.
-        bias=False,
-    )
+    # The batch normalization that follows adds its own bias.
+    if rules is RulesPreset.DONUTS:
+        return _WrappingConv2d(inputs, outputs, kernel_size=3, bias=False)
+    # Beyond the edge there is nothing.
+    return nn.Conv2d(inputs, outputs, kernel_size=3, padding=1, bias=False)
+
+
+class _WrappingConv2d(nn.Conv2d):
+    """A layer of 3x3 filters for a board whose opposite edges are joined.
+
+    PyTorch can do this itself, with `padding_mode="circular"`. But ONNX Runtime
+    pads on a single processor core, which makes the whole net about half as fast.
+    """
+
+    def forward(self, features: Tensor) -> Tensor:
+        # Surround the board with a copy of the opposite edges, which makes it 7x7,
+        # by looking up for each of the 49 squares which of the 25 it shows.
+        around = torch.arange(-1, BOARD_SIZE + 1, device=features.device) % BOARD_SIZE
+        squares = (around[:, None] * BOARD_SIZE + around).flatten()
+        size = BOARD_SIZE + 2
+        wrapped = features.flatten(2).index_select(2, squares)
+        return super().forward(wrapped.reshape(-1, self.in_channels, size, size))

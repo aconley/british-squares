@@ -41,7 +41,7 @@ The engine binary loads the alpha-beta search, the AlphaZero player or the perfe
 | `core` | library | Rust | Rules, bitboards, move generation, symmetries and canonical form, rules config. No dependencies. |
 | `search` | library | Rust | Live alpha-beta: transposition table, move ordering, iterative deepening, heuristic evaluation |
 | `oracle` | library and CLI | Rust | Full memoized solve and tablebase, for tests, grading and the perfect player |
-| `az` | library | Rust | MCTS, self-play workers, ONNX inference through `ort` |
+| `az` | library | Rust | MCTS, self-play, ONNX inference through `ort` |
 | `engine` | binary | Rust | Speaks the protocol and wraps any player |
 | `referee` | binary | Rust | Runs matches, logs games, rates players, grades against the oracle |
 | `server` | binary | Rust | Runs games for the web UI over a WebSocket: owns the game and runs the engines, built in or as subprocesses |
@@ -122,7 +122,7 @@ The work splits into 31 commits. Each one is a single logical change, and most l
 | 24 | AlphaZero | MCTS | PUCT search behind an `Evaluator` trait, with a uniform evaluator for tests | 350 |
 | 25 | AlphaZero | Net and its export | Python package, residual net with circular padding for the torus, four heads, ONNX export | 200 |
 | 26 | AlphaZero | Run the net from Rust | `ort` evaluator, batching positions, check that Rust and PyTorch outputs match | 250 |
-| 27 | AlphaZero | Self-play workers | Workers in parallel, Dirichlet noise, temperature, random komi, writing records | 300 |
+| 27 | AlphaZero | Self-play | Many games side by side on one thread that share batches for the net, noise at the root, sampled openings, random komi, writing records | 250 |
 | 28 | AlphaZero | Training | Data loader with symmetries, losses, optimizer, checkpoints | 300 |
 | 29 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
 | 30 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
@@ -142,7 +142,7 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 
 **Handling variable komi.** A net trained at one komi is miscalibrated at another, because it learned "win probability given +2". The fix, as in KataGo, is to make komi an input and draw it from a range around the fair value (about ±4) in each self-play game. The policy then learns how to play when it needs a bigger or smaller margin.
 
-**Training loop.** Rust self-play workers write games to disk, the PyTorch trainer reads a window of recent games and exports a new net, and an evaluation step adopts it if it beats the current one. Each position is stored once. The trainer's data loader turns it by a random one of the 8 (plane) or 200 (torus) symmetries each time it is used.
+**Training loop.** Rust self-play writes games to disk, the PyTorch trainer reads a window of recent games and exports a new net, and an evaluation step adopts it if it beats the current one. Each position is stored once. The trainer's data loader turns it by a random one of the 8 (plane) or 200 (torus) symmetries each time it is used.
 
 **Inference.** The net is exported to ONNX and run in Rust with ONNX Runtime (`ort`). The library comes from the `onnxruntime` Python package, so nothing is downloaded while Rust builds. It runs on the CPU at first; Apple CoreML and CUDA can follow if they turn out to be faster. A 5x5 net is small enough that CPU play on a laptop should be fine.
 

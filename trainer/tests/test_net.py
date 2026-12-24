@@ -35,6 +35,16 @@ def test_donuts_net_shifts_its_answers_with_the_board() -> None:
     torch.testing.assert_close(shifted, shift(board_heads(net(planes))), atol=1e-5, rtol=0)
 
 
+def test_wrapping_filters_match_pytorchs_circular_padding() -> None:
+    net = small_net(RulesPreset.DONUTS)
+    layer = net.trunk[0]
+    assert isinstance(layer, torch.nn.Conv2d)
+    circular = torch.nn.Conv2d(5, 8, 3, padding=1, padding_mode="circular", bias=False)
+    circular.load_state_dict(layer.state_dict())
+    planes = random_planes(3)
+    torch.testing.assert_close(layer(planes), circular(planes))
+
+
 def test_squares_net_sees_the_edges() -> None:
     net, planes = small_net(RulesPreset.SQUARES), random_planes(3)
     shifted = board_heads(net(shift(planes)))

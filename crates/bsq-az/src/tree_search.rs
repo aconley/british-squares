@@ -33,12 +33,16 @@
 use std::num::NonZeroU32;
 
 use bsq_core::{Move, Outcome, Position, Square};
+use rand::{Rng, RngExt};
 
 use crate::{Evaluator, EvaluatorError, Judgment, NetInput};
 
 /// How much the search explores moves that it has tried rarely: `C` in the
 /// module documentation.
 const EXPLORATION: f32 = 1.5;
+
+/// How much of the priors at the root is replaced by random numbers in self-play.
+const ROOT_NOISE: f32 = 0.25;
 
 /// What a tree search found.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,13 +113,20 @@ impl Node {
 }
 
 /// A position that is new to the tree and has to be evaluated.
-struct Leaf {
-    position: Position,
+pub(crate) struct Leaf {
+    pub(crate) position: Position,
     /// The nodes from the root to this position, both included.
     path: Vec<usize>,
 }
 
-struct Tree {
+impl Leaf {
+    /// Whether this is the position that the search started from.
+    pub(crate) fn is_root(&self) -> bool {
+        self.path.len() == 1
+    }
+}
+
+pub(crate) struct Tree {
     root_position: Position,
     /// All nodes, starting with the root. The children of a node are next to each
     /// other.
@@ -125,7 +136,7 @@ struct Tree {
 const ROOT: usize = 0;
 
 impl Tree {
-    fn new(root_position: Position) -> Self {
+    pub(crate) fn new(root_position: Position) -> Self {
         Self {
             root_position,
             nodes: vec![Node::new(Move::Pass, 1.0)],
@@ -135,7 +146,7 @@ impl Tree {
     /// Walks from the root to a position that needs an evaluation, and returns
     /// it. If the walk ends in a finished game instead, backs up its result, which
     /// completes the simulation, and returns `None`.
-    fn find_leaf(&mut self) -> Option<Leaf> {
+    pub(crate) fn find_leaf(&mut self) -> Option<Leaf> {
         let mut position = self.root_position;
         let mut path = vec![ROOT];
         let mut node = ROOT;
@@ -165,7 +176,7 @@ impl Tree {
     }
 
     /// Adds the moves from `leaf` to the tree, and completes the simulation.
-    fn expand(&mut self, leaf: Leaf, judgment: &Judgment) {
+    pub(crate) fn expand(&mut self, leaf: Leaf, judgment: &Judgment) {
         let node = leaf.path[leaf.path.len() - 1];
         let placements = leaf.position.legal_placements();
         self.add_children(
@@ -177,6 +188,25 @@ impl Tree {
         // The judgment is for the player to move, and a node's value is for the
         // player who moved there.
         self.back_up(&leaf.path, -judgment.value);
+    }
+
+    /// Mixes random numbers into the priors of the moves at the root, which must
+    /// have been expanded.
+    pub(crate) fn add_noise_to_root(&mut self, rng: &mut impl Rng) {
+        // The random numbers have to add up to 1, like the priors. Drawing them from
+        // an exponential distribution and dividing by their sum makes all such
+        // numbers equally likely, and usually favors a few moves clearly. This is a
+        // Dirichlet distribution with parameter 1.
+        let root = &self.nodes[ROOT];
+        let children = root.first_child..root.first_child + root.child_count;
+        let noise: Vec<f32> = children
+            .clone()
+            .map(|_| -(1.0 - rng.random::<f32>()).ln())
+            .collect();
+        let total: f32 = noise.iter().sum();
+        for (node, noise) in self.nodes[children].iter_mut().zip(noise) {
+            node.prior = (1.0 - ROOT_NOISE) * node.prior + ROOT_NOISE * noise / total;
+        }
     }
 
     /// Adds moves with their priors as the children of `parent`.
@@ -226,7 +256,7 @@ impl Tree {
         }
     }
 
-    fn result(&self) -> TreeSearchResult {
+    pub(crate) fn result(&self) -> TreeSearchResult {
         let mut policy = [0.0; Square::COUNT];
         let mut best: Option<&Node> = None;
         // The first simulation judged the root, and each later one went on to one
@@ -253,6 +283,7 @@ mod tests {
     use bsq_core::{Bitboard, Rules, Side, Topology};
     use bsq_oracle::Solution;
     use proptest::prelude::*;
+    use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;
     use crate::evaluator::{JudgeWith, uniform_judgment};
@@ -351,6 +382,23 @@ mod tests {
             assert_eq!(result.best_move, None);
             assert_eq!(result.value, value_for_o);
         }
+    }
+
+    #[test]
+    fn a_quarter_of_every_prior_is_noise() {
+        let position = Position::new(Rules::BRITISH_SQUARES);
+        let mut tree = Tree::new(position);
+        let leaf = tree.find_leaf().unwrap();
+        assert!(leaf.is_root());
+        let input = NetInput::new(&position);
+        tree.expand(leaf, &uniform_judgment(&input));
+        tree.add_noise_to_root(&mut StdRng::seed_from_u64(0));
+
+        let priors: Vec<f32> = tree.children(ROOT).map(|(_, node)| node.prior).collect();
+        assert_eq!(priors.len(), 24);
+        assert!((priors.iter().sum::<f32>() - 1.0).abs() < 1e-5);
+        assert!(priors.iter().all(|&prior| prior >= 0.75 / 24.0));
+        assert!(priors.iter().any(|&prior| prior > 1.5 / 24.0), "{priors:?}");
     }
 
     #[test]

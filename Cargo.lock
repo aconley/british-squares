@@ -166,8 +166,10 @@ dependencies = [
  "bsq-oracle",
  "bsq-players",
  "bsq-referee",
+ "clap",
  "ort",
  "proptest",
+ "rand 0.10.5",
 ]
 
 [[package]]
