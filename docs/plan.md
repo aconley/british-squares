@@ -123,7 +123,7 @@ The work splits into 31 commits. Each one is a single logical change, and most l
 | 25 | AlphaZero | Net and its export | Python package, residual net with circular padding for the torus, four heads, ONNX export | 200 |
 | 26 | AlphaZero | Run the net from Rust | `ort` evaluator, batching positions, check that Rust and PyTorch outputs match | 250 |
 | 27 | AlphaZero | Self-play | Many games side by side on one thread that share batches for the net, noise at the root, sampled openings, random komi, writing records | 250 |
-| 28 | AlphaZero | Training | Data loader with symmetries, losses, optimizer, checkpoints | 300 |
+| 28 | AlphaZero | Training | Examples from the self-play files, turned by random symmetries; losses for the four outputs | 200 |
 | 29 | AlphaZero | Training loop | Script for generate, train, evaluate and promote, with run configs (fixed-komi baseline and random komi) | 250 |
 | 30 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
 | 31 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
