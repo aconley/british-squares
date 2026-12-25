@@ -1,0 +1,8 @@
+# Like `squares-perfect-play`, but only a quarter of the moves are random, so the positions
+# are more like those from self-play and less like those that nets are graded on. This
+# shows how much of the difference comes from the kind of positions.
+rules = "squares"
+teacher = "perfect-play"
+random_moves = 0.25
+channels = 64
+blocks = 6

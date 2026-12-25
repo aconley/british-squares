@@ -9,7 +9,12 @@ Each round has four steps:
    played by worse nets, so they are left out.
 3. **Export.** The better net is saved for the next round.
 4. **Grade.** The net is measured against the exact solution. That is only for us to
-   see how it does. Nothing here learns from the solution.
+   see how it does. Nothing learns from this.
+
+As an experiment, the setting `teacher = "perfect-play"` replaces the first step: the
+net gets positions with the moves and results of perfect play, from the exact solution.
+The net, the training and the grade stay the same, so that the two ways to learn can be
+compared.
 
 The Rust program `bsq-az` plays and grades, and this program runs it. Everything
 about a run is kept in one folder:
@@ -36,7 +41,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from bsq_trainer.config import Config, read_config
+from bsq_trainer.config import Config, Teacher, read_config
 from bsq_trainer.export import export_net
 from bsq_trainer.net import BoardNet
 from bsq_trainer.onnx_runtime import cuda_library_folders, library_path
@@ -126,13 +131,23 @@ def _forget_unfinished_round(log: Path, done: int) -> None:
 
 
 def _play(folder: Path, config: Config, this_round: int, device: str) -> None:
+    if config.teacher is Teacher.SELF_PLAY:
+        how_to_play = [
+            "self-play",
+            *_net_options(folder, config, this_round - 1, device),
+            f"--simulations={config.simulations}",
+            f"--parallel-games={config.parallel_games}",
+        ]
+    else:
+        how_to_play = [
+            "perfect-play",
+            f"--rules={config.rules}",
+            f"--random-moves={config.random_moves}",
+        ]
     _run_bsq_az(
-        "self-play",
-        *_net_options(folder, config, this_round - 1, device),
-        f"--simulations={config.simulations}",
+        *how_to_play,
         f"--komi-spread={config.komi_spread}",
         f"--games={config.games}",
-        f"--parallel-games={config.parallel_games}",
         # Different for each round, and for runs with different seeds.
         f"--seed={config.seed * 1_000_000 + this_round}",
         f"--out={_games_file(folder, this_round)}",

@@ -7,7 +7,7 @@ Written 2026-12-20. Source of truth for scope; update it when plans change.
 We build a Rust engine for British Squares and its torus variant, British Donuts, in six stages. It starts as a live alpha-beta searcher and ends as an AlphaZero-style self-play agent, with a separate TypeScript UI. It is a learning project on the 5x5 board only.
 
 - The 5x5 game has about 8.66 million distinct positions once symmetry is removed, and it is solved as a first-player win by 2 ([solver write-up](https://nullprogram.com/blog/2020/10/19/)).
-- So we can build a perfect **oracle** (a full memoized solve). It tests and grades players, and is also offered as a separate `perfect` player. The engines we build and train never use it.
+- So we can build a perfect **oracle** (a full memoized solve). It tests and grades players, and is also offered as a separate `perfect` player. The engines we build and train never use it, except for one experiment (commit 33).
 - The classical engine searches live on every move: alpha-beta with a transposition table that is rebuilt each game.
 - The AlphaZero agent trains in PyTorch and plays in Rust on CPU, Apple CoreML or CUDA.
 
@@ -34,7 +34,7 @@ One Cargo workspace holds the rules core, the players and the tools. Every playe
 
 Dependency sketch: web UI -> server (JSON over a WebSocket); server and referee -> players, either built in or an engine (protocol); engine uses search and az; az <-> trainer (games out, ONNX net in); oracle grades via referee; az, search and oracle all depend on core.
 
-The engine binary loads the alpha-beta search, the AlphaZero player or the perfect player. The perfect player is the only one that looks moves up in the oracle: alpha-beta and AlphaZero must find theirs without it, and the oracle only grades them.
+The engine binary loads the alpha-beta search, the AlphaZero player or the perfect player. The perfect player is the only one that looks moves up in the oracle: alpha-beta and AlphaZero must find theirs without it. Apart from the experiment in commit 33, the oracle only grades them.
 
 | Part | Kind | Language | Role |
 | --- | --- | --- | --- |
@@ -92,7 +92,7 @@ Six stages, each ending with something we can run or measure. Both variants go t
 
 ## Commit plan
 
-The work splits into 33 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
+The work splits into 34 commits. Each one is a single logical change, and most land at 200 to 400 lines of code, not counting tests. A few are smaller where nothing else belongs with them. Line counts are estimates. Every commit adds its own tests and leaves the build green.
 
 | # | Stage | Commit | What it contains | Est. lines |
 | --- | --- | --- | --- | --- |
@@ -128,7 +128,8 @@ The work splits into 33 commits. Each one is a single logical change, and most l
 | 30 | AlphaZero | Training on a rented GPU | Self-play and grading on an NVIDIA GPU, and a script that runs the training at Modal | 150 |
 | 31 | AlphaZero | Transformer | A second design for the net, chosen in the settings of a run | 150 |
 | 32 | AlphaZero | AlphaZero player | MCTS player in the engine binary, which the UI and the referee run as a program with the net to use | 200 |
-| 33 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
+| 33 | AlphaZero | Learning from perfect play | An experiment: solved positions in place of self-play as a teacher, chosen in the settings of a run | 200 |
+| 34 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
 ## AlphaZero design
 
@@ -154,6 +155,7 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 - Then: komi input with random komi, plus the score head.
 - Then: the ownership head, to see how much it speeds up learning.
 - Compare: a deeper search in self-play, larger nets, and a transformer with as many weights as a convolutional net.
+- Compare: a net that learns from perfect play instead of self-play, to see how much faster it learns and how far it gets. The positions for the grade are left out of its training data, apart from the first two moves of a game.
 - Compare: accuracy at the training komi and at other komi values.
 - Compare: the net alone against the net with 50, 200 and 800 simulations, to see how much the search adds on such a small board.
 

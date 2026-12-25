@@ -1,25 +1,32 @@
 //! `bsq-az`: runs the parts of AlphaZero-style training that happen in Rust.
-//! Subcommands: `self-play`, `grade`.
+//! Subcommands: `self-play`, `perfect-play`, `grade`.
 
 mod grade;
+mod perfect_play;
 
 use std::{
     fs::{self, File},
     io::BufWriter,
     num::{NonZeroU32, NonZeroUsize},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
 use bsq_az::{
-    Device, EvaluatorError, NetEvaluator, OnnxRuntime, SelfPlaySettings, play_against_itself,
-    write_records,
+    Device, EvaluatorError, NetEvaluator, OnnxRuntime, SelfPlaySettings, TrainingRecord,
+    play_against_itself, write_records,
 };
 use bsq_core::{Rules, Topology};
 use clap::{Args, Parser, Subcommand, ValueEnum, value_parser};
 use rand::{SeedableRng, rngs::StdRng};
 
-use crate::grade::{find_solved_positions, mistakes_with_search, mistakes_without_search};
+use crate::{
+    grade::{graded_positions, mistakes_with_search, mistakes_without_search},
+    perfect_play::{PerfectPlaySettings, solved_records},
+};
+
+/// How many positions a net is graded on, unless the command line says otherwise.
+const GRADED_POSITIONS: NonZeroUsize = NonZeroUsize::new(2000).unwrap();
 
 /// Plays British Squares with a neural net, to train the next one
 #[derive(Parser)]
@@ -33,6 +40,13 @@ struct Cli {
 enum Command {
     /// Let a net play against itself, and save what there is to learn from it
     SelfPlay(SelfPlay),
+
+    /// Save positions with what a perfect player would do in them
+    ///
+    /// The file is like the one from self-play, but the moves and the results come
+    /// from the exact solution. No net is needed. The positions that `grade` uses by
+    /// default are left out, apart from the first two moves of a game.
+    PerfectPlay(PerfectPlay),
 
     /// Measure how often a net gives away a win or a draw
     ///
@@ -76,12 +90,42 @@ struct SelfPlay {
 }
 
 #[derive(Args)]
+struct PerfectPlay {
+    /// The variant to play.
+    #[arg(long, value_enum, default_value_t = RulesPreset::Squares)]
+    rules: RulesPreset,
+
+    /// How many games to take positions from.
+    #[arg(long, default_value_t = 1000)]
+    games: usize,
+
+    /// How far the komi may be from 2, up or down. It is picked at random for
+    /// each game.
+    #[arg(long, value_name = "POINTS", default_value_t = 4,
+          value_parser = value_parser!(i8).range(0..=25))]
+    komi_spread: i8,
+
+    /// The chance that a move is random instead of perfect, from 0 to 1.
+    #[arg(long, value_name = "CHANCE", default_value_t = 1.0, value_parser = parse_chance)]
+    random_moves: f64,
+
+    /// Picks the random choices: the same seed and options give the same
+    /// positions.
+    #[arg(long, default_value_t = 0)]
+    seed: u64,
+
+    /// The training file to write, replacing it if it exists.
+    #[arg(long, value_name = "FILE")]
+    out: PathBuf,
+}
+
+#[derive(Args)]
 struct Grade {
     #[command(flatten)]
     net: NetOptions,
 
     /// How many positions to try. They are the same every time.
-    #[arg(long, default_value = "2000")]
+    #[arg(long, default_value_t = GRADED_POSITIONS)]
     positions: NonZeroUsize,
 
     /// How many positions to look at for each move when searching.
@@ -136,6 +180,13 @@ impl RulesPreset {
     }
 }
 
+fn parse_chance(text: &str) -> Result<f64, String> {
+    match text.parse() {
+        Ok(chance) if (0.0..=1.0).contains(&chance) => Ok(chance),
+        _ => Err("not a number from 0 to 1".to_owned()),
+    }
+}
+
 impl NetOptions {
     fn load(&self) -> Result<NetEvaluator, String> {
         let runtime = OnnxRuntime::load(&self.onnx_runtime).map_err(|error| error.to_string())?;
@@ -149,6 +200,7 @@ impl NetOptions {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::SelfPlay(options) => self_play(&options),
+        Command::PerfectPlay(options) => perfect_play(&options),
         Command::Grade(options) => grade(&options),
     };
     match result {
@@ -162,13 +214,6 @@ fn main() -> ExitCode {
 
 fn self_play(options: &SelfPlay) -> Result<(), String> {
     let mut evaluator = options.net.load()?;
-    // Created before playing, so that a mistake in its path shows at once. It gets its
-    // real name last, so that nobody reads half a file.
-    let failed = |error| format!("cannot write {}: {error}", options.out.display());
-    let mut partial = options.out.clone().into_os_string();
-    partial.push(".partial");
-    let mut file = BufWriter::new(File::create(&partial).map_err(failed)?);
-
     let settings = SelfPlaySettings {
         rules: options.net.rules.rules(),
         komi_spread: options.komi_spread,
@@ -177,22 +222,50 @@ fn self_play(options: &SelfPlay) -> Result<(), String> {
         simulations: options.simulations,
     };
     let mut rng = StdRng::seed_from_u64(options.seed);
-    let records = play_against_itself(&settings, &mut evaluator, &mut rng)
-        .map_err(|error| error.to_string())?;
+    save_records(&options.out, options.games, || {
+        play_against_itself(&settings, &mut evaluator, &mut rng).map_err(|error| error.to_string())
+    })
+}
 
+fn perfect_play(options: &PerfectPlay) -> Result<(), String> {
+    let settings = PerfectPlaySettings {
+        rules: options.rules.rules(),
+        komi_spread: options.komi_spread,
+        games: options.games,
+        random_moves: options.random_moves,
+    };
+    let mut rng = StdRng::seed_from_u64(options.seed);
+    save_records(&options.out, options.games, || {
+        let graded = graded_positions(settings.rules, GRADED_POSITIONS.get());
+        Ok(solved_records(&settings, &graded, &mut rng))
+    })
+}
+
+/// Saves what `play` returns, from this many games, in the file `out`.
+fn save_records(
+    out: &Path,
+    games: usize,
+    play: impl FnOnce() -> Result<Vec<TrainingRecord>, String>,
+) -> Result<(), String> {
+    // Created before playing, so that a mistake in its path shows at once. It gets its
+    // real name last, so that nobody reads half a file.
+    let failed = |error| format!("cannot write {}: {error}", out.display());
+    let mut partial = out.to_owned().into_os_string();
+    partial.push(".partial");
+    let mut file = BufWriter::new(File::create(&partial).map_err(failed)?);
+
+    let records = play()?;
     write_records(&mut file, &records).map_err(failed)?;
     file.into_inner()
         .map_err(|error| failed(error.into_error()))?;
-    fs::rename(&partial, &options.out).map_err(failed)?;
-    println!("{} positions from {} games", records.len(), options.games);
+    fs::rename(&partial, out).map_err(failed)?;
+    println!("{} positions from {games} games", records.len());
     Ok(())
 }
 
 fn grade(options: &Grade) -> Result<(), String> {
     let mut evaluator = options.net.load()?;
-    let mut rng = StdRng::seed_from_u64(0);
-    let solved =
-        find_solved_positions(options.net.rules.rules(), options.positions.get(), &mut rng);
+    let solved = graded_positions(options.net.rules.rules(), options.positions.get());
     let failed = |error: EvaluatorError| error.to_string();
     let without_search = mistakes_without_search(&solved, &mut evaluator).map_err(failed)?;
     let with_search =

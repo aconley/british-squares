@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from bsq_trainer.config import Config, read_config
+from bsq_trainer.config import Config, Teacher, read_config
 from bsq_trainer.net import RulesPreset, TrunkDesign
 
 CONFIGS = Path(__file__).parents[1] / "configs"
@@ -20,7 +20,9 @@ def test_settings_that_a_file_leaves_out_have_their_defaults(tmp_path: Path) -> 
     assert read_config(file) == Config(rules=RulesPreset.DONUTS, channels=16)
 
 
-@pytest.mark.parametrize("line", ["chanels = 16", "games = 0", "komi_spread = 26", 'seed = "a"'])
+@pytest.mark.parametrize(
+    "line", ["chanels = 16", "games = 0", "komi_spread = 26", "random_moves = 1.5", 'seed = "a"']
+)
 def test_misspelled_and_impossible_settings_are_refused(line: str, tmp_path: Path) -> None:
     file = tmp_path / "wrong.toml"
     file.write_text(f'rules = "donuts"\n{line}\n')
@@ -33,9 +35,10 @@ def test_a_saved_config_can_be_read_back() -> None:
     assert Config.model_validate_json(config.model_dump_json()) == config
 
 
-def test_a_run_from_before_there_were_designs_is_convolutional() -> None:
+def test_an_old_run_without_newer_settings_has_their_defaults() -> None:
     config = Config.model_validate_json('{"rules": "squares", "channels": 64}')
     assert config.design is TrunkDesign.CONVOLUTIONAL
+    assert config.teacher is Teacher.SELF_PLAY
 
 
 def test_transformer_channels_must_divide_among_the_heads(tmp_path: Path) -> None:

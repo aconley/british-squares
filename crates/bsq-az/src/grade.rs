@@ -10,7 +10,7 @@ use std::num::NonZeroU32;
 use bsq_az::{Evaluator, EvaluatorError, NetInput, search_trees};
 use bsq_core::{Bitboard, Move, Position, Rules, Square};
 use bsq_oracle::Solution;
-use rand::{Rng, RngExt, seq::IteratorRandom};
+use rand::{RngExt, SeedableRng, rngs::StdRng, seq::IteratorRandom};
 
 /// How far the komi of a position may be from the usual one, up or down. It is the same
 /// for every net, so that their grades can be compared.
@@ -23,13 +23,18 @@ pub struct SolvedPosition {
     correct: Bitboard,
 }
 
+impl SolvedPosition {
+    pub fn position(&self) -> &Position {
+        &self.position
+    }
+}
+
 /// Finds `count` positions in which a player can go wrong, at komis around the one in
 /// `rules`. A few of them can be the same.
-pub fn find_solved_positions(
-    rules: Rules,
-    count: usize,
-    rng: &mut impl Rng,
-) -> Vec<SolvedPosition> {
+///
+/// They are the same positions every time, so that grades can be compared.
+pub fn graded_positions(rules: Rules, count: usize) -> Vec<SolvedPosition> {
+    let mut rng = StdRng::seed_from_u64(0);
     let solution = Solution::shared(rules.topology);
     let mut solved = Vec::with_capacity(count);
     while solved.len() < count {
@@ -46,18 +51,18 @@ pub fn find_solved_positions(
             }
             let mv = placements
                 .iter()
-                .choose(rng)
+                .choose(&mut rng)
                 .map_or(Move::Pass, Move::Place);
             position.play_unchecked(mv);
         }
         // One from each game, so that they have little in common.
-        solved.extend(found.into_iter().choose(rng));
+        solved.extend(found.into_iter().choose(&mut rng));
     }
     solved
 }
 
 /// The placements that keep the best result that the player to move can get.
-fn correct_placements(position: &Position, solution: &Solution) -> Bitboard {
+pub fn correct_placements(position: &Position, solution: &Solution) -> Bitboard {
     let result = |position: &Position| {
         let margin = solution
             .margin_before_komi(position)
@@ -112,10 +117,8 @@ fn positions(solved: &[SolvedPosition]) -> impl Iterator<Item = Position> {
 
 #[cfg(test)]
 mod tests {
-    use bsq_az::Judgment;
-    use rand::{SeedableRng, rngs::StdRng};
-
     use super::*;
+    use bsq_az::Judgment;
 
     /// Finds every placement equally promising.
     struct KnowsNothing;
@@ -131,7 +134,7 @@ mod tests {
     }
 
     fn some_solved_positions(count: usize) -> Vec<SolvedPosition> {
-        find_solved_positions(Rules::BRITISH_DONUTS, count, &mut StdRng::seed_from_u64(0))
+        graded_positions(Rules::BRITISH_DONUTS, count)
     }
 
     #[test]

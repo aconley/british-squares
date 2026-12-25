@@ -7,8 +7,8 @@ use bsq_core::{Bitboard, Position, Square};
 
 use crate::NetInput;
 
-/// One position of a finished self-play game, with what the net should learn
-/// from it.
+/// A position with what the net should learn from it. It comes from a finished
+/// self-play game, or from perfect play as an experiment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrainingRecord {
     pub(crate) input: NetInput,
@@ -20,8 +20,9 @@ pub struct TrainingRecord {
 }
 
 impl TrainingRecord {
-    /// Records that the search spread its attention over the placements in
-    /// `position` as in `policy`, and that the game ended in `end`.
+    /// Records that `policy` says how good the placements in `position` are, and that
+    /// the game ended in `end`. In self-play, `policy` is how the search spread its
+    /// simulations.
     ///
     /// `policy` holds a share for each square, in the order of
     /// [`Square::index`], adding up to 1. There is no share for a pass: a player
@@ -75,7 +76,7 @@ const FIELDS: &str = "[('own_pieces', '<u4'), ('opponent_pieces', '<u4'), \
 /// | `own_open` | `uint32` | the squares where the player to move may place |
 /// | `opponent_open` | `uint32` | the squares where the opponent could place if it were its turn |
 /// | `komi` | `int8` | the points that the player to move gets from komi |
-/// | `policy` | 25 `float32` | the share of the search that went to each square |
+/// | `policy` | 25 `float32` | the share of the search that went to each square, or in perfect play the same share for each correct one |
 /// | `own_pieces_at_end` | `uint32` | the squares with pieces of the player to move when the game ended |
 /// | `opponent_pieces_at_end` | `uint32` | the squares with pieces of the opponent when the game ended |
 ///

@@ -1,0 +1,8 @@
+# Like `squares-more-search`, but the net learns from the exact solution instead of from
+# its own games, to see how much faster and further that gets. Its positions come from
+# random games, like those that nets are graded on, which helps it too.
+# `squares-perfect-play-good-games` shows how much.
+rules = "squares"
+teacher = "perfect-play"
+channels = 64
+blocks = 6

@@ -1,5 +1,7 @@
 """Turns the positions from self-play into examples for the net to learn from.
 
+The positions with perfect play, for the setting `teacher`, have the same form.
+
 The Rust program writes each position once, with sets of squares packed into
 integers; `write_records` in `crates/bsq-az/src/record.rs` describes the file. This
 unpacks them, and works out from the final board what the net should have said.
@@ -34,7 +36,8 @@ class Examples(NamedTuple):
     planes: Tensor
     """What the net sees: shape (batch, 5, 5, 5)."""
     policy: Tensor
-    """The share of the search that went to each square: shape (batch, 25)."""
+    """The share of the search that went to each square: shape (batch, 25). In perfect
+    play, the correct squares have equal shares."""
     result: Tensor
     """Win, draw or loss: shape (batch,)."""
     score: Tensor

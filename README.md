@@ -69,6 +69,8 @@ uv run --directory trainer python -m bsq_trainer.learn runs/donuts --config conf
 
 After each round of games, it prints how often the net gives away a win or a draw in positions from random games, compared with the exact solution. The net gets no help from the solution. Everything is kept in `trainer/runs/donuts`. To go on after stopping, run the same command again. For more rounds, also raise `--rounds`. To try other settings, write another file like `trainer/configs/donuts.toml`; `trainer/bsq_trainer/config.py` explains what can go in it.
 
+To compare, `configs/squares-perfect-play.toml` lets a net learn from the exact solution instead of from its own games. The positions that it is graded on are left out of what it learns from, apart from the first two moves of a game.
+
 ### On a rented graphics card
 
 On a computer with an NVIDIA graphics card and Linux, add `--device cuda`. Without one, [Modal](https://modal.com) rents them by the second. Create an account there, and connect this computer to it once:

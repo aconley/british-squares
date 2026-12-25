@@ -5,6 +5,7 @@ that differ from the defaults below, except for the variant.
 """
 
 import tomllib
+from enum import StrEnum
 from pathlib import Path
 from typing import Self
 
@@ -21,6 +22,15 @@ from pydantic import (
 from bsq_trainer.net import ATTENTION_HEADS, RulesPreset, TrunkDesign
 
 
+class Teacher(StrEnum):
+    """Where the moves and results that a net learns from come from."""
+
+    # The net's own searches and games, as in AlphaZero.
+    SELF_PLAY = "self-play"
+    # The exact solution of the game, to compare with.
+    PERFECT_PLAY = "perfect-play"
+
+
 class Config(BaseModel):
     """The settings of a run."""
 
@@ -29,6 +39,9 @@ class Config(BaseModel):
 
     # The variant to learn.
     rules: RulesPreset
+
+    # What the net learns from.
+    teacher: Teacher = Teacher.SELF_PLAY
 
     # What the net is made of.
     design: TrunkDesign = TrunkDesign.CONVOLUTIONAL
@@ -39,11 +52,14 @@ class Config(BaseModel):
 
     # How many games to play in each round.
     games: PositiveInt = 500
-    # How many of them to play at the same time, which decides how many positions the net
-    # judges at once. A graphics card needs many to be fast.
+    # Only for self-play: how many of them to play at the same time, which decides how many
+    # positions the net judges at once. A graphics card needs many to be fast.
     parallel_games: PositiveInt = 128
-    # How many positions to look at for each move.
+    # Only for self-play: how many positions to look at for each move.
     simulations: PositiveInt = 100
+    # Only for perfect play: the chance that a move is random instead of perfect. Without
+    # any, the net would never see what follows a mistake.
+    random_moves: float = Field(default=1.0, ge=0, le=1)
     # How far the komi of a game may be from 2, up or down. No margin is over 25.
     komi_spread: int = Field(default=4, ge=0, le=25)
 
