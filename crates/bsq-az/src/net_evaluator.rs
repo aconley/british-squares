@@ -54,21 +54,17 @@ impl OnnxRuntime {
 #[derive(Debug)]
 pub struct NetEvaluator {
     session: Session,
+    topology: Topology,
 }
 
 impl NetEvaluator {
-    /// Reads the net in the ONNX file `net`, which must be for the variant with
-    /// this `topology`, to run it on `device`. Fails if the device can't be used.
+    /// Reads the net in the ONNX file `net`, to run it on `device`. Fails if the
+    /// device can't be used.
     ///
     /// On the CPU, each evaluator uses all processor cores for its calculations. That
     /// suits one evaluator with large batches, but several at the same time would get
     /// in each other's way.
-    pub fn load(
-        runtime: &OnnxRuntime,
-        net: &Path,
-        topology: Topology,
-        device: Device,
-    ) -> Result<Self, EvaluatorError> {
+    pub fn load(runtime: &OnnxRuntime, net: &Path, device: Device) -> Result<Self, EvaluatorError> {
         let mut builder = Session::builder(&runtime.environment).map_err(failed)?;
         if let Device::Cuda = device {
             let cuda = ep::CUDA::default()
@@ -82,19 +78,25 @@ impl NetEvaluator {
         }
         let session = builder.commit_from_file(net).map_err(failed)?;
 
-        let expected = match topology {
-            Topology::Plane => "squares",
-            Topology::Torus => "donuts",
-        };
         let rules = session.metadata().map_err(failed)?.custom("rules");
-        if rules.as_deref() != Some(expected) {
-            return Err(EvaluatorError(format!(
-                "{} is a net for {}, not for {expected}",
-                net.display(),
-                rules.as_deref().unwrap_or("unknown rules"),
-            )));
-        }
-        Ok(Self { session })
+        let topology = match rules.as_deref() {
+            Some("squares") => Topology::Plane,
+            Some("donuts") => Topology::Torus,
+            other => {
+                return Err(EvaluatorError(format!(
+                    "{} is a net for {}",
+                    net.display(),
+                    other.unwrap_or("unknown rules"),
+                )));
+            }
+        };
+        Ok(Self { session, topology })
+    }
+
+    /// The board of the variant that the net was trained for. Its judgments are
+    /// worthless for the other one.
+    pub fn topology(&self) -> Topology {
+        self.topology
     }
 }
 

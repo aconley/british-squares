@@ -127,7 +127,7 @@ The work splits into 33 commits. Each one is a single logical change, and most l
 | 29 | AlphaZero | Training loop | Rounds of play, train, export and grade against the oracle, with settings for the experiments, that can be interrupted | 350 |
 | 30 | AlphaZero | Training on a rented GPU | Self-play and grading on an NVIDIA GPU, and a script that runs the training at Modal | 150 |
 | 31 | AlphaZero | Transformer | A second design for the net, chosen in the settings of a run | 150 |
-| 32 | AlphaZero | AlphaZero player | MCTS player in the engine, selectable in the UI and the referee | 200 |
+| 32 | AlphaZero | AlphaZero player | MCTS player in the engine binary, which the UI and the referee run as a program with the net to use | 200 |
 | 33 | UI | Analysis view | Oracle value for every legal move, shown on the board | 300 |
 
 ## AlphaZero design
