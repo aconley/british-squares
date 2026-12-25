@@ -1,0 +1,7 @@
+# A transformer with about as many weights as `squares-large`. On a CPU, it takes about
+# twice as long to judge a position.
+rules = "squares"
+design = "transformer"
+channels = 80
+blocks = 5
+parallel_games = 500
