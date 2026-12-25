@@ -94,13 +94,19 @@ uv run --directory trainer --group modal modal volume get --force bsq-runs squar
 
 ## Playing against a trained net
 
-The engine `alphazero` searches with a net from a training run. The net after round 30 of the run above is `trainer/runs/squares-large/nets/0030.onnx`; each run has nets for one variant only. To offer it in the browser:
+The engine `alphazero` searches with a trained net. [`nets/`](nets/README.md) has one for each variant, so there is no need to train one first. This needs the page from [Play in the browser](#play-in-the-browser), and [uv](https://docs.astral.sh/uv/), which installs the same packages as for training the first time (over 5 GB on Linux). To offer both nets in the browser:
 
 ```sh
 cargo build --release -p bsq-engine
-cargo run --release -p bsq-server -- --engine "alphazero=cmd:target/release/bsq-engine --player alphazero --net trainer/runs/squares-large/nets/0030.onnx --onnx-runtime $(uv run --directory trainer python -m bsq_trainer.onnx_runtime)"
+runtime=$(uv run --directory trainer python -m bsq_trainer.onnx_runtime)
+alphazero="cmd:target/release/bsq-engine --player alphazero --onnx-runtime $runtime"
+cargo run --release -p bsq-server -- --engine "alphazero-squares=$alphazero --net nets/squares.onnx" --engine "alphazero-donuts=$alphazero --net nets/donuts.onnx"
 ```
 
-Choose British Squares in the page, since that is what this net knows; it refuses to play British Donuts. The engine looks at 800 positions for each move, which `--simulations` changes. That takes a fraction of a second without a graphics card. It does not say how it expects the game to end.
+In the fish shell, write `set runtime (uv ...)` and `set alphazero "cmd:..."` for the second and third lines.
+
+Each net knows one variant only, and the engine refuses to play the other. It looks at 800 positions for each move, which `--simulations` changes. That takes a fraction of a second without a graphics card. It does not say how it expects the game to end.
+
+To play against a net of your own, give `--net` its file, such as `trainer/runs/squares-large/nets/0030.onnx` for round 30 of the run above.
 
 The text in quotes from `cmd:` on, still in quotes, is also a player for `bsq-referee`. No path in it may contain a space. The engine always answers the same position with the same move, so two nets that play each other repeat the same two games. To compare nets, let each play against `easy` and `medium` in a tournament.

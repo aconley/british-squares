@@ -146,7 +146,7 @@ The agent is MCTS guided by a small convolutional net, trained by self-play. Eac
 
 **Training loop.** Rust self-play writes games to disk, the PyTorch trainer reads a window of recent games and exports a new net, which plays the next games. As in AlphaZero, the new net does not have to beat the old one first: that would take as long as playing the games to learn from, and grading against the oracle shows if something goes wrong. Each position is stored once. The trainer's data loader turns it by a random one of the 8 (plane) or 200 (torus) symmetries each time it is used.
 
-**Inference.** The net is exported to ONNX and run in Rust with ONNX Runtime (`ort`). The library comes from the `onnxruntime` Python package, so nothing is downloaded while Rust builds. It runs on the CPU at first; Apple CoreML and CUDA can follow if they turn out to be faster. A 5x5 net is small enough that CPU play on a laptop should be fine.
+**Inference.** The net is exported to ONNX and run in Rust with ONNX Runtime (`ort`). The library comes from the `onnxruntime` Python package, so nothing is downloaded while Rust builds. It runs on the CPU at first; Apple CoreML and CUDA can follow if they turn out to be faster. A 5x5 net is small enough that CPU play on a laptop should be fine. The best net for each variant is kept in the repository, in `nets/`.
 
 **Experiments.** Every run is graded against the oracle, at several komi values.
 
