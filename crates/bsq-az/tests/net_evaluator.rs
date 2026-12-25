@@ -1,5 +1,5 @@
-//! Runs a net with random weights from Rust, and compares its answers with
-//! PyTorch's.
+//! Runs nets from Rust: compares the answers of a net with random weights with
+//! PyTorch's, and lets the trained nets in `nets/` play.
 //!
 //! These tests need the Python packages in `trainer/`, so they only run when asked
 //! to: `cargo test -p bsq-az --test net_evaluator -- --ignored`.
@@ -13,7 +13,7 @@ use std::{
 };
 
 use bsq_az::{AlphaZeroPlayer, Device, Evaluator, NetEvaluator, NetInput, OnnxRuntime};
-use bsq_core::{Position, Rules, Square, Topology};
+use bsq_core::{Outcome, Position, Rules, Side, Square, Topology};
 use bsq_players::{Game, Player, RandomPlayer, SearchLimits};
 
 /// Runs a Python program in `trainer/`, and returns what it prints.
@@ -162,4 +162,52 @@ fn a_net_knows_which_variant_it_is_for() {
         let evaluator = NetEvaluator::load(&RUNTIME, &reference.net, Device::Cpu).unwrap();
         assert_eq!(evaluator.topology(), rules.topology);
     }
+}
+
+/// Lets a net from `nets/` play against random moves, five times on each side. It
+/// would lose some of these games if the program no longer gave it the inputs that it
+/// was trained with.
+fn check_trained_net(file: &str, rules: Rules) {
+    let net = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../nets")
+        .join(file);
+    let evaluator = NetEvaluator::load(&RUNTIME, &net, Device::Cpu).unwrap();
+    assert_eq!(evaluator.topology(), rules.topology);
+    let simulations = NonZeroU32::new(50).unwrap();
+    let mut trained = AlphaZeroPlayer::new(evaluator, rules.topology, simulations);
+    let mut random = RandomPlayer::new(0);
+    for round in 0..10 {
+        let side = if round % 2 == 0 {
+            Side::First
+        } else {
+            Side::Second
+        };
+        let mut game = Game::new(rules);
+        while !game.is_over() {
+            let player: &mut dyn Player = if game.position().to_move() == side {
+                &mut trained
+            } else {
+                &mut random
+            };
+            let mv = player.choose_move(&game, &SearchLimits::default()).unwrap();
+            game.play(mv.unwrap()).unwrap();
+        }
+        assert_ne!(
+            game.outcome(),
+            Some(Outcome::Win(side.other())),
+            "round {round}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs the Python packages in trainer/"]
+fn the_trained_net_for_squares_does_not_lose_to_random_moves() {
+    check_trained_net("squares.onnx", Rules::BRITISH_SQUARES);
+}
+
+#[test]
+#[ignore = "needs the Python packages in trainer/"]
+fn the_trained_net_for_donuts_does_not_lose_to_random_moves() {
+    check_trained_net("donuts.onnx", Rules::BRITISH_DONUTS);
 }
