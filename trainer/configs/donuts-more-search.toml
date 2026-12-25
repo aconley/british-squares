@@ -1,0 +1,7 @@
+# Like `squares-more-search`, but for Donuts: a larger net and a deeper search than in
+# `donuts`. Meant for a graphics card.
+rules = "donuts"
+channels = 64
+blocks = 6
+simulations = 400
+parallel_games = 500
