@@ -3,7 +3,7 @@ import { userEvent } from "@testing-library/user-event";
 import { act, StrictMode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import type { GameState, ServerMessage, Welcome } from "./messages";
+import type { Analysis, GameState, ServerMessage, Welcome } from "./messages";
 
 /** Stands in for the browser's WebSocket, with the test as the server. */
 class FakeSocket extends EventTarget {
@@ -63,6 +63,7 @@ function state(changes: Partial<GameState> = {}): GameState {
     },
     can_undo: true,
     evaluation: null,
+    analysis: null,
     status: { kind: "human_turn" },
     ...changes,
   };
@@ -373,4 +374,67 @@ test("a colored square can still be played", async () => {
   await userEvent.click(screen.getByLabelText("Show who controls each square"));
   await userEvent.click(screen.getByRole("button", { name: "Play b1, only X can play" }));
   expect(socket.sent.at(-1)).toEqual({ type: "play", square: "b1" });
+});
+
+/** An analysis of `state()`: X can win by 1 with b1, and only draw with e5. */
+const SOLVED: Analysis = {
+  kind: "solved",
+  margin: 1,
+  moves: [
+    { square: "b1", margin: 1 },
+    { square: "e5", margin: 0 },
+  ],
+};
+
+test("the value of each move is asked for and shown on request", async () => {
+  const socket = renderGame(state());
+  const sentBefore = socket.sent.length;
+  const toggle = screen.getByLabelText("Show what each move is worth");
+  await userEvent.click(toggle);
+  expect(socket.sent.slice(sentBefore)).toEqual([{ type: "analyze", on: true }]);
+  socket.receive(state({ analysis: { kind: "solving" } }));
+  expect(screen.getByText(/^Solving the game/)).toBeDefined();
+  socket.receive(state({ analysis: SOLVED }));
+  expect(screen.getByRole("button", { name: "Play b1, worth +1, best" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Play e5, worth 0" })).toBeDefined();
+  expect(screen.getByText(/^With best play, X wins by 1\. Each number/)).toBeDefined();
+  // Turning it off hides the values at once.
+  await userEvent.click(toggle);
+  expect(socket.sent.at(-1)).toEqual({ type: "analyze", on: false });
+  expect(screen.getByRole("button", { name: "Play b1" })).toBeDefined();
+});
+
+test("the checkbox wins over an answer that comes late", async () => {
+  const socket = renderGame(state());
+  const toggle = screen.getByLabelText("Show what each move is worth");
+  await userEvent.click(toggle);
+  await userEvent.click(toggle);
+  // The answer to the first click arrives after the second.
+  socket.receive(state({ analysis: SOLVED }));
+  expect(socket.sent.at(-1)).toEqual({ type: "analyze", on: false });
+  expect(screen.queryByText(/Each number/)).toBeNull();
+});
+
+test("values are from the point of view of the side to move", async () => {
+  const socket = renderGame(state());
+  await userEvent.click(screen.getByLabelText("Show what each move is worth"));
+  const moves = [
+    { square: "b1", margin: 3 },
+    { square: "e5", margin: -2 },
+  ];
+  socket.receive(
+    state({ to_move: "second", analysis: { kind: "solved", margin: -2, moves } }),
+  );
+  expect(screen.getByRole("button", { name: "Play b1, worth −3" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Play e5, worth +2, best" })).toBeDefined();
+});
+
+test("a new connection is asked for the values again", async () => {
+  const lost = renderGame(state());
+  await userEvent.click(screen.getByLabelText("Show what each move is worth"));
+  lost.drop();
+  await userEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+  lastSocket().receive(WELCOME);
+  lastSocket().receive(state());
+  expect(lastSocket().sent.at(-1)).toEqual({ type: "analyze", on: true });
 });

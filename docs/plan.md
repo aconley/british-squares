@@ -7,7 +7,7 @@ Written 2026-12-20. Source of truth for scope; update it when plans change.
 We build a Rust engine for British Squares and its torus variant, British Donuts, in six stages. It starts as a live alpha-beta searcher and ends as an AlphaZero-style self-play agent, with a separate TypeScript UI. It is a learning project on the 5x5 board only.
 
 - The 5x5 game has about 8.66 million distinct positions once symmetry is removed, and it is solved as a first-player win by 2 ([solver write-up](https://nullprogram.com/blog/2020/10/19/)).
-- So we can build a perfect **oracle** (a full memoized solve). It tests and grades players, and is also offered as a separate `perfect` player. The engines we build and train never use it, except for one experiment (commit 33).
+- So we can build a perfect **oracle** (a full memoized solve). It tests and grades players, shows what each move is worth, and is also offered as a separate `perfect` player. The engines we build and train never use it, except for one experiment (commit 33).
 - The classical engine searches live on every move: alpha-beta with a transposition table that is rebuilt each game.
 - The AlphaZero agent trains in PyTorch and plays in Rust on CPU, Apple CoreML or CUDA.
 
@@ -40,7 +40,7 @@ The engine binary loads the alpha-beta search, the AlphaZero player or the perfe
 | --- | --- | --- | --- |
 | `core` | library | Rust | Rules, bitboards, move generation, symmetries and canonical form, rules config. No dependencies. |
 | `search` | library | Rust | Live alpha-beta: transposition table, move ordering, iterative deepening, heuristic evaluation |
-| `oracle` | library and CLI | Rust | Full memoized solve and tablebase, for tests, grading and the perfect player |
+| `oracle` | library and CLI | Rust | Full memoized solve and tablebase, for tests, grading, the perfect player and the analysis view |
 | `az` | library | Rust | MCTS, self-play, ONNX inference through `ort` |
 | `engine` | binary | Rust | Speaks the protocol and wraps any player |
 | `referee` | binary | Rust | Runs matches, logs games, rates players, grades against the oracle |
@@ -166,7 +166,7 @@ A TypeScript web app (React, built with Vite, board drawn in SVG) connects over 
 - First version (stage 2): a board for either variant, setting up a game (human or engine on each side, komi), and move history with undo.
 - With the alpha-beta engine (commit 20): engine level and an evaluation display.
 - Control view (commit 21): a checkbox that shows which side controls each empty square.
-- Later: an analysis view that shows the oracle's value for every legal move, for learning and debugging.
+- Analysis view (commit 34): a checkbox that shows the oracle's value for every legal move, for learning and debugging. The server solves the game when this is first turned on.
 - Possible later: a Mac desktop app with Tauri, or the alpha-beta engine compiled to WASM so the page runs with no server.
 
 ## Open items

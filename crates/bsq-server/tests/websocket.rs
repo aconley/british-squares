@@ -98,6 +98,18 @@ impl Browser {
         self.send(json!({"type": "play", "square": square}))
     }
 
+    fn analyze(&mut self, on: bool) -> Value {
+        self.send(json!({"type": "analyze", "on": on}))
+    }
+
+    /// Receives states until the game is solved.
+    fn wait_for_analysis(&mut self, mut state: Value) -> Value {
+        while state["analysis"]["kind"] == "solving" {
+            state = self.receive();
+        }
+        state
+    }
+
     fn undo(&mut self) -> Value {
         self.send(json!({"type": "undo"}))
     }
@@ -239,6 +251,7 @@ fn the_state_describes_the_game() {
             },
             "can_undo": true,
             "evaluation": null,
+            "analysis": null,
             "status": {"kind": "human_turn"},
         })
     );
@@ -497,6 +510,111 @@ fn an_engine_that_does_not_search_has_no_evaluation() {
 }
 
 #[test]
+fn the_analysis_says_what_every_move_is_worth() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("torus", human(), human());
+    let state = browser.analyze(true);
+    // At the usual komi the game is a draw, and on the torus every first move is the
+    // same.
+    let analysis = &browser.wait_for_analysis(state)["analysis"];
+    assert_eq!(analysis["kind"], "solved");
+    assert_eq!(analysis["margin"], 0);
+    let moves = analysis["moves"].as_array().unwrap();
+    assert_eq!(moves.len(), 25);
+    assert_eq!(moves[0], json!({"square": "a1", "margin": 0}));
+    assert!(moves.iter().all(|mv| mv["margin"] == 0));
+}
+
+#[test]
+fn a_move_leads_to_the_margin_that_the_analysis_gave() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("torus", human(), human());
+    let state = browser.analyze(true);
+    let mut state = browser.wait_for_analysis(state);
+    while state["status"]["kind"] == "human_turn" {
+        // The last move is often a bad one, so that the margin changes.
+        let mv = state["analysis"]["moves"].as_array().unwrap().last();
+        let mv = mv.unwrap().clone();
+        state = browser.play(mv["square"].as_str().unwrap());
+        assert_eq!(state["analysis"]["margin"], mv["margin"]);
+    }
+    assert_eq!(state["analysis"]["margin"], state["margin"]);
+    assert_eq!(state["analysis"]["moves"], json!([]));
+}
+
+#[test]
+fn the_analysis_stays_on_in_the_next_game_until_it_is_turned_off() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("torus", human(), human());
+    let state = browser.analyze(true);
+    browser.wait_for_analysis(state);
+    let state = browser.new_game("torus", human(), human());
+    assert_eq!(state["analysis"]["kind"], "solved");
+    assert!(browser.analyze(false)["analysis"].is_null());
+}
+
+#[test]
+fn another_variant_can_be_analyzed_while_the_first_is_being_solved() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), human());
+    assert_eq!(browser.analyze(true)["analysis"]["kind"], "solving");
+    let state = browser.new_game("torus", human(), human());
+    let state = browser.wait_for_analysis(state);
+    assert_eq!(state["topology"], "torus");
+    assert_eq!(state["analysis"]["moves"].as_array().unwrap().len(), 25);
+}
+
+#[test]
+fn an_analysis_that_was_turned_off_early_can_be_turned_on_again() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("torus", human(), human());
+    browser.analyze(true);
+    browser.analyze(false);
+    let state = browser.analyze(true);
+    let mut state = browser.wait_for_analysis(state);
+    while state["analysis"].is_null() {
+        // The answer to turning it off may come after the solution.
+        state = browser.receive();
+    }
+    assert_eq!(state["analysis"]["kind"], "solved");
+}
+
+#[test]
+fn the_moves_of_an_engine_are_analyzed_too() {
+    let server = Server::start(&["--pace", "0"]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("torus", human(), engine("perfect"));
+    let state = browser.analyze(true);
+    browser.wait_for_analysis(state);
+    let state = browser.play("a1");
+    assert_eq!(state["status"]["kind"], "engine_turn");
+    assert_eq!(state["legal"], json!([]));
+    assert_eq!(state["analysis"]["moves"].as_array().unwrap().len(), 20);
+    // A perfect move changes nothing.
+    let margin = state["analysis"]["margin"].clone();
+    assert_eq!(browser.receive()["analysis"]["margin"], margin);
+}
+
+#[test]
+fn a_game_goes_on_while_it_is_being_solved() {
+    let server = Server::start(&[]);
+    let (mut browser, _) = server.connect();
+    browser.new_game("plane", human(), human());
+    assert_eq!(
+        browser.analyze(true)["analysis"],
+        json!({"kind": "solving"})
+    );
+    let state = browser.play("a1");
+    assert_eq!(state["moves"], json!(["a1"]));
+    assert_eq!(state["analysis"], json!({"kind": "solving"}));
+}
+
+#[test]
 fn a_game_between_engines_is_slowed_to_the_pace() {
     let server = Server::start(&["--pace", "200"]);
     let (mut browser, _) = server.connect();
@@ -539,6 +657,8 @@ fn bad_messages_get_an_error_and_change_nothing() {
     let server = Server::start(&[]);
     let (mut browser, _) = server.connect();
     assert_eq!(browser.play("a1")["message"], "no game has been started");
+    let error = browser.analyze(true);
+    assert_eq!(error["message"], "no game has been started");
     let before = browser.new_game("plane", human(), human());
     for (message, mentioned) in [
         (json!({"type": "play", "square": "c3"}), "illegal move: c3"),

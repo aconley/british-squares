@@ -29,7 +29,9 @@ export type ClientMessage =
   | NewGame
   | { type: "play"; square: Square }
   /** Goes back to the last time a human chose a square. */
-  | { type: "undo" };
+  | { type: "undo" }
+  /** Asks for an `analysis` with every state from now on, or for no more of them. */
+  | { type: "analyze"; on: boolean };
 
 /** What the server offers; sent once, on connecting. */
 export interface Welcome {
@@ -65,6 +67,8 @@ export interface GameState {
    * did not place the last piece, after an undo, or if the engine did not say.
    */
   evaluation: Evaluation | null;
+  /** What every move is worth; `null` unless the browser has asked for it. */
+  analysis: Analysis | null;
   status: Status;
 }
 
@@ -73,6 +77,23 @@ export interface Evaluation {
   points: number;
   /** Whether it is certain, and not an estimate. */
   exact: boolean;
+}
+
+export type Analysis =
+  /** The server is still solving the game. */
+  | { kind: "solving" }
+  | {
+      kind: "solved";
+      /** The final `margin` if both sides play perfectly from here on. */
+      margin: number;
+      /** Every legal placement of the side in `to_move`. */
+      moves: MoveValue[];
+    };
+
+export interface MoveValue {
+  square: Square;
+  /** The final `margin` if both sides play perfectly after this move. */
+  margin: number;
 }
 
 export type Status =

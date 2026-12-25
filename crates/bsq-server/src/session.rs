@@ -2,12 +2,14 @@
 
 use std::time::Duration;
 
-use bsq_core::{Bitboard, Move, Outcome, Rules, Side, Square};
+use bsq_core::{Bitboard, Move, Outcome, Position, Rules, Side, Square};
 use bsq_players::{Game, PlayerError, Score, SearchLimits};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::engine::{Answer, EngineOption, EngineThread};
-use crate::message::{AsString, BySide, Evaluation, GameSetup, GameState, PlayerChoice, Status};
+use crate::message::{
+    Analysis, AsString, BySide, Evaluation, GameSetup, GameState, PlayerChoice, Status,
+};
 
 /// The server's settings, the same for every game.
 pub struct Settings {
@@ -149,8 +151,13 @@ impl Session {
         }
     }
 
-    /// The state to show in the browser.
-    pub fn state(&self) -> GameState {
+    /// The position now on the board.
+    pub fn position(&self) -> &Position {
+        self.game.position()
+    }
+
+    /// The state to show in the browser, with `analysis` of its position.
+    pub fn state(&self, analysis: Option<Analysis>) -> GameState {
         let position = self.game.position();
         let status = self.status();
         let legal = match status {
@@ -185,6 +192,7 @@ impl Session {
                 points: score.points,
                 exact: score.exact,
             }),
+            analysis,
             status,
         }
     }

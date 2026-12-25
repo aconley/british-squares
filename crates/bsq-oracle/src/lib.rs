@@ -1,5 +1,5 @@
 //! The exact solution of British Squares and British Donuts, for testing and
-//! grading players. The `bsq-oracle` program saves a solution to a file and looks
+//! grading players, and for showing what each move is worth. The `bsq-oracle` program saves a solution to a file and looks
 //! positions up in it.
 //!
 //! [`PerfectPlayer`] plays by looking its moves up here. The other engines have

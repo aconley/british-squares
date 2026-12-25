@@ -15,6 +15,9 @@
 //! | `{"type":"new_game","topology":"plane","komi":2,"first":"human","second":{"engine":"greedy"}}` | Start a game, dropping the current one. The topology is `plane` or `torus`; each player is `"human"` or an engine from `welcome` |
 //! | `{"type":"play","square":"c2"}` | Place a piece for the human to move |
 //! | `{"type":"undo"}` | Go back to the last time a human chose a square |
+//! | `{"type":"analyze","on":true}` | Send an `analysis` with every `state` from now on, also in later games, or stop with `false` |
+//!
+//! The server answers each with a `state`, or with an `error`.
 //!
 //! There is no message for passing: a side with no legal placement passes
 //! automatically, and the pass appears in `moves`.
@@ -30,7 +33,8 @@
 //!
 //! The default variant is first.
 //!
-//! `state` follows every change to the game:
+//! `state` follows every change to the game, an `analyze`, and the moment when an
+//! analysis is ready:
 //!
 //! ```json
 //! {"type":"state","topology":"plane","komi":2,
@@ -40,7 +44,7 @@
 //!  "legal":["b1","c1","d1","e1","a2","b2","d2","e2","a3","e3","a4","b4","d4","e4",
 //!           "a5","b5","c5","d5","e5"],
 //!  "control":{"first":["b1","a2"],"second":["c2","b3","d3","c4"]},
-//!  "can_undo":true,"evaluation":{"points":-1.5,"exact":false},
+//!  "can_undo":true,"evaluation":{"points":-1.5,"exact":false},"analysis":null,
 //!  "status":{"kind":"human_turn"}}
 //! ```
 //!
@@ -56,6 +60,15 @@
 //!   the final `margin`, which is certain if `exact`, and otherwise an estimate
 //!   that may not be a whole number. It is `null` if an engine did not place the
 //!   last piece, after an `undo`, or if the engine did not give one.
+//! - `analysis` is `null` unless the browser has turned it on. It then has a
+//!   `kind`: `solving` at first, while the server solves the game, which takes about
+//!   ten seconds for British Squares and is done once; another `state` follows
+//!   when it is ready. Then it is `solved`:
+//!   `{"kind":"solved","margin":-1,"moves":[{"square":"b1","margin":-3}]}`. The
+//!   first `margin` is the final `margin` if both sides play perfectly from here
+//!   on. `moves` has every legal placement of the side in `to_move`, human or
+//!   not, with the final `margin` if it plays there and both sides then play
+//!   perfectly. So the best moves are those with the same `margin` as the whole.
 //! - `status` has a `kind`: `human_turn`; `engine_turn` (the engine is
 //!   thinking); `finished`, with `winner` a side, or `null` for a draw;
 //!   `engine_resigned`; or `engine_failed`, with a `reason`. In the last two
@@ -89,6 +102,11 @@ pub enum ClientMessage {
     ///
     /// Braces, because serde ignores unknown fields in a variant without them.
     Undo {},
+    /// Turn the analysis on or off.
+    Analyze {
+        /// Whether to send it.
+        on: bool,
+    },
 }
 
 /// What game to play, and who plays it.
@@ -126,8 +144,8 @@ pub enum ServerMessage {
         /// The variants, the default first.
         variants: Vec<Variant>,
     },
-    /// The whole state of the game.
-    State(GameState),
+    /// The whole state of the game, in a box because it is much larger than the rest.
+    State(Box<GameState>),
     /// The last message could not be carried out.
     Error {
         /// What went wrong.
@@ -169,6 +187,8 @@ pub struct GameState {
     pub can_undo: bool,
     /// How the engine that just moved expects the game to end.
     pub evaluation: Option<Evaluation>,
+    /// What every move is worth, if the browser has asked for it.
+    pub analysis: Option<Analysis>,
     /// What the game is waiting for, or how it ended.
     pub status: Status,
 }
@@ -180,6 +200,32 @@ pub struct Evaluation {
     pub points: f32,
     /// Whether it is certain, and not an estimate.
     pub exact: bool,
+}
+
+/// What every move is worth under perfect play.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Analysis {
+    /// The game is still being solved.
+    Solving,
+    /// The game is solved.
+    Solved {
+        /// The final margin if both sides play perfectly from here on: first minus
+        /// second minus komi.
+        margin: i16,
+        /// Every legal placement of the side to move.
+        moves: Vec<MoveValue>,
+    },
+}
+
+/// What a placement leads to.
+#[derive(Debug, Serialize)]
+pub struct MoveValue {
+    /// Where the piece is placed.
+    pub square: AsString<Square>,
+    /// The final margin if both sides play perfectly after it: first minus second
+    /// minus komi.
+    pub margin: i16,
 }
 
 /// One value for each side.

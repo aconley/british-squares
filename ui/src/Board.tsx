@@ -53,15 +53,18 @@ const TORUS_CELLS = [...copiedCells(), ...PLANE_CELLS];
 /**
  * The board, with row 5 at the top. Calls `onPlay` with a legal square; without
  * `onPlay` it only shows the game. With `showControl` it also colors the empty
- * squares where only one side can still place.
+ * squares where only one side can still place. With `showValues` it shows what each
+ * move is worth, once the server has said so.
  */
 export function Board({
   game,
   showControl,
+  showValues,
   onPlay,
 }: {
   game: GameState;
   showControl: boolean;
+  showValues: boolean;
   onPlay: ((square: Square) => void) | undefined;
 }) {
   const isTorus = game.topology === "torus";
@@ -85,6 +88,7 @@ export function Board({
           cell={cell}
           piece={pieceOn(game, cell.square)}
           controller={showControl ? controllerOf(game, cell.square) : null}
+          value={showValues ? moveValue(game, cell.square) : null}
           isLastMove={cell.square === lastMove}
           isBlocked={game.status.kind === "human_turn" && !legal.has(cell.square)}
           onPlay={
@@ -111,10 +115,37 @@ function controllerOf(game: GameState, square: Square): Side | null {
   return null;
 }
 
+/** What a move is worth to the side that makes it. */
+interface Value {
+  /** How many points ahead that side ends up, or behind if negative. */
+  lead: number;
+  /** Whether no other move is better. */
+  isBest: boolean;
+}
+
+/** What placing on a square is worth, if that is legal and known. */
+function moveValue({ analysis, to_move }: GameState, square: Square): Value | null {
+  if (analysis?.kind !== "solved") return null;
+  const move = analysis.moves.find((move) => move.square === square);
+  if (!move) return null;
+  return {
+    // Subtracting from 0 avoids a negative zero.
+    lead: to_move === "first" ? move.margin : 0 - move.margin,
+    isBest: move.margin === analysis.margin,
+  };
+}
+
+/** A lead with its sign: `+1`, `0` or `−2`. */
+function formatLead(lead: number): string {
+  if (lead === 0) return "0";
+  return lead > 0 ? `+${lead}` : `−${-lead}`;
+}
+
 function BoardSquare({
   cell,
   piece,
   controller,
+  value,
   isLastMove,
   isBlocked,
   onPlay,
@@ -123,6 +154,8 @@ function BoardSquare({
   piece: Side | null;
   /** Whose color to show, or null for neither. */
   controller: Side | null;
+  /** The value to show, or null for none. */
+  value: Value | null;
   isLastMove: boolean;
   /** Whether the human to move may not place here. */
   isBlocked: boolean;
@@ -141,13 +174,21 @@ function BoardSquare({
         {cell.square}
       </text>
       {piece && <Piece side={piece} />}
+      {value && (
+        <text x={50} y={66} className={value.isBest ? "value best" : "value"}>
+          {formatLead(value.lead)}
+        </text>
+      )}
     </>
   );
   const controlLabel = controller ? `, only ${sideName(controller)} can play` : "";
+  const valueLabel = value
+    ? `, worth ${formatLead(value.lead)}${value.isBest ? ", best" : ""}`
+    : "";
   const transform = `translate(${cell.col * CELL} ${(SIZE - 1 - cell.row) * CELL})`;
   if (!onPlay) {
     const contentsName = piece ? sideName(piece) : "empty";
-    const label = `${cell.square}: ${contentsName}${controlLabel}${isLastMove ? ", last move" : ""}`;
+    const label = `${cell.square}: ${contentsName}${controlLabel}${valueLabel}${isLastMove ? ", last move" : ""}`;
     return (
       // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: <g> is not interactive
       <g
@@ -171,7 +212,7 @@ function BoardSquare({
       transform={transform}
       role="button"
       tabIndex={0}
-      aria-label={`Play ${cell.square}${controlLabel}`}
+      aria-label={`Play ${cell.square}${controlLabel}${valueLabel}`}
       onClick={onPlay}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;

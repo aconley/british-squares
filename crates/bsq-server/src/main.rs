@@ -19,6 +19,7 @@
 //! - The page may only load what this server serves
 //!   ([`CONTENT_SECURITY_POLICY`]).
 
+mod analysis;
 mod connection;
 mod engine;
 mod message;

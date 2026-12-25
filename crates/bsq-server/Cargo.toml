@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 bsq-core = { path = "../bsq-core" }
+bsq-oracle = { path = "../bsq-oracle" }
 bsq-players = { path = "../bsq-players" }
 bsq-referee = { path = "../bsq-referee" }
 clap = { version = "4.6", features = ["derive", "wrap_help"] }

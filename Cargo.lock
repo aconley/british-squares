@@ -255,6 +255,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bsq-core",
+ "bsq-oracle",
  "bsq-players",
  "bsq-referee",
  "clap",

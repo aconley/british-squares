@@ -9,7 +9,8 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use bsq_core::Rules;
 
-use crate::message::{AsString, ClientMessage, GameState, ServerMessage, Variant};
+use crate::analysis::Analyst;
+use crate::message::{AsString, ClientMessage, ServerMessage, Variant};
 use crate::session::{Session, Settings};
 
 /// The longest message accepted, in bytes. A real one is far shorter, and a
@@ -56,62 +57,70 @@ fn is_local_page(headers: &HeaderMap) -> bool {
 /// Plays games with one browser until it disconnects.
 async fn serve(mut socket: WebSocket, settings: &Settings) -> Result<(), axum::Error> {
     let mut session: Option<Session> = None;
+    let mut analyst = Analyst::default();
     send(&mut socket, &welcome(settings)).await?;
     loop {
-        let reply = tokio::select! {
+        let result = tokio::select! {
             message = socket.recv() => match message.transpose()? {
                 None => return Ok(()),
                 Some(Message::Text(text)) => {
-                    match handle(&text, &mut session, settings) {
-                        Ok(session) => ServerMessage::State(session.state()),
-                        Err(message) => ServerMessage::Error { message },
-                    }
+                    handle(&text, &mut session, &mut analyst, settings)
                 }
                 // Pings are answered by axum, and binary messages mean nothing.
                 Some(_) => continue,
             },
-            state = next_engine_move(&mut session) => ServerMessage::State(state),
+            () = next_engine_move(&mut session) => Ok(()),
+            () = analyst.solved() => Ok(()),
+        };
+        let reply = match (result, &session) {
+            (Ok(()), Some(session)) => {
+                let analysis = analyst.analyze(session.position());
+                ServerMessage::State(Box::new(session.state(analysis)))
+            }
+            // Not reached, since everything that succeeds needs a game.
+            (Ok(()), None) => continue,
+            (Err(message), _) => ServerMessage::Error { message },
         };
         send(&mut socket, &reply).await?;
     }
 }
 
-/// Waits for an engine to move and returns the new state. Waits forever if
-/// there is no game or no engine is to move.
-async fn next_engine_move(session: &mut Option<Session>) -> GameState {
+/// Waits for an engine to move. Waits forever if there is no game or no engine is
+/// to move.
+async fn next_engine_move(session: &mut Option<Session>) {
     match session {
-        Some(session) => {
-            session.engine_moved().await;
-            session.state()
-        }
+        Some(session) => session.engine_moved().await,
         None => future::pending().await,
     }
 }
 
-/// Carries out one message and returns the session it changed.
-fn handle<'a>(
+/// Carries out one message.
+fn handle(
     text: &str,
-    session: &'a mut Option<Session>,
+    session: &mut Option<Session>,
+    analyst: &mut Analyst,
     settings: &Settings,
-) -> Result<&'a Session, String> {
+) -> Result<(), String> {
     let message = serde_json::from_str(text).map_err(|e| format!("bad message: {e}"))?;
     const NO_GAME: &str = "no game has been started";
     match message {
         ClientMessage::NewGame(setup) => {
-            let new = Session::new(setup, settings)?;
-            Ok(session.insert(new))
+            *session = Some(Session::new(setup, settings)?);
         }
         ClientMessage::Play { square } => {
             let session = session.as_mut().ok_or(NO_GAME)?;
             session.play(square.0)?;
-            Ok(session)
         }
         ClientMessage::Undo {} => {
             let session = session.as_mut().ok_or(NO_GAME)?;
             session.undo()?;
-            Ok(session)
+        }
+        ClientMessage::Analyze { on } => {
+            session.as_ref().ok_or(NO_GAME)?;
+            analyst.set_on(on);
         }
     }
+    Ok(())
 }
 
 fn welcome(settings: &Settings) -> ServerMessage {

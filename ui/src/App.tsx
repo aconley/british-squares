@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Board } from "./Board";
 import { MoveList } from "./MoveList";
-import type { Evaluation, GameState, Side } from "./messages";
+import type { Analysis, Evaluation, GameState, Side } from "./messages";
 import { sideName, VARIANT_NAMES } from "./names";
 import { defaultGame, SetupForm } from "./SetupForm";
 import { useServer } from "./useServer";
@@ -10,6 +10,14 @@ export function App() {
   const { status, welcome, game, error, send, reconnect } = useServer();
   const isOpen = status === "open";
   const [showControl, setShowControl] = useState(false);
+  const [showValues, setShowValues] = useState(false);
+
+  // Keep the server's setting in step with the checkbox, also on a new connection.
+  useEffect(() => {
+    if (game && showValues !== (game.analysis !== null)) {
+      send({ type: "analyze", on: showValues });
+    }
+  }, [game, showValues, send]);
 
   // Start a game as soon as the server is ready.
   useEffect(() => {
@@ -38,6 +46,7 @@ export function App() {
             <Board
               game={game}
               showControl={showControl}
+              showValues={showValues}
               onPlay={isOpen ? (square) => send({ type: "play", square }) : undefined}
             />
             <Score game={game} />
@@ -53,6 +62,17 @@ export function App() {
               <p className="hint">
                 Only X can still place on the blue squares, and only O on the red ones.
               </p>
+            )}
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={showValues}
+                onChange={(event) => setShowValues(event.target.checked)}
+              />
+              Show what each move is worth
+            </label>
+            {showValues && game.analysis && game.status.kind !== "finished" && (
+              <p className="hint">{describeAnalysis(game, game.analysis)}</p>
             )}
             {/* Closed at first, because it gives away how you are doing. It
                 stays as you left it while the page is open. */}
@@ -109,14 +129,26 @@ function describeEvaluation(evaluation: Evaluation | null): string {
   const { points, exact } = evaluation;
   const size = Math.abs(points);
   const leader = sideName(points > 0 ? "first" : "second");
-  if (exact) {
-    return points === 0
-      ? "With best play, the game is a draw."
-      : `With best play, ${leader} wins by ${size}.`;
-  }
+  if (exact) return describePerfectPlay(points);
   return points === 0
     ? "The game looks even."
     : `${leader} seems to be ahead by about ${size}.`;
+}
+
+/** How the game ends with this final margin if nobody makes a mistake. */
+function describePerfectPlay(margin: number): string {
+  if (margin === 0) return "With best play, the game is a draw.";
+  const winner = sideName(margin > 0 ? "first" : "second");
+  return `With best play, ${winner} wins by ${Math.abs(margin)}.`;
+}
+
+/** What the numbers on the board mean. */
+function describeAnalysis(game: GameState, analysis: Analysis): string {
+  if (analysis.kind === "solving") {
+    return "Solving the game. This can take about ten seconds, but only once.";
+  }
+  const mover = sideName(game.to_move);
+  return `${describePerfectPlay(analysis.margin)} Each number is how many points ${mover} wins by after that move, if both sides then play perfectly. A minus means that ${mover} loses. The best moves are green.`;
 }
 
 /** A sentence about the move just made, or nothing if a human placed a piece. */
