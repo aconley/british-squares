@@ -91,3 +91,16 @@ To copy the results to `trainer/runs/squares-large`, during the run or after it 
 mkdir -p trainer/runs
 uv run --directory trainer --group modal modal volume get --force bsq-runs squares-large runs
 ```
+
+## Playing against a trained net
+
+The engine `alphazero` searches with a net from a training run. The net after round 30 of the run above is `trainer/runs/squares-large/nets/0030.onnx`; each run has nets for one variant only. To offer it in the browser:
+
+```sh
+cargo build --release -p bsq-engine
+cargo run --release -p bsq-server -- --engine "alphazero=cmd:target/release/bsq-engine --player alphazero --net trainer/runs/squares-large/nets/0030.onnx --onnx-runtime $(uv run --directory trainer python -m bsq_trainer.onnx_runtime)"
+```
+
+Choose British Squares in the page, since that is what this net knows; it refuses to play British Donuts. The engine looks at 800 positions for each move, which `--simulations` changes. That takes a fraction of a second without a graphics card. It does not say how it expects the game to end.
+
+The text in quotes from `cmd:` on, still in quotes, is also a player for `bsq-referee`. No path in it may contain a space. The engine always answers the same position with the same move, so two nets that play each other repeat the same two games. To compare nets, let each play against `easy` and `medium` in a tournament.

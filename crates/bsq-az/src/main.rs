@@ -15,7 +15,7 @@ use bsq_az::{
     Device, EvaluatorError, NetEvaluator, OnnxRuntime, SelfPlaySettings, play_against_itself,
     write_records,
 };
-use bsq_core::Rules;
+use bsq_core::{Rules, Topology};
 use clap::{Args, Parser, Subcommand, ValueEnum, value_parser};
 use rand::{SeedableRng, rngs::StdRng};
 
@@ -126,18 +126,23 @@ impl RulesPreset {
             Self::Donuts => Rules::BRITISH_DONUTS,
         }
     }
+
+    /// Fails unless a net for the variant with `net_topology` can play these rules.
+    fn check_net(self, net_topology: Topology) -> Result<(), String> {
+        if self.rules().topology == net_topology {
+            return Ok(());
+        }
+        Err("the net is for the other variant than --rules says".to_owned())
+    }
 }
 
 impl NetOptions {
     fn load(&self) -> Result<NetEvaluator, String> {
         let runtime = OnnxRuntime::load(&self.onnx_runtime).map_err(|error| error.to_string())?;
-        NetEvaluator::load(
-            &runtime,
-            &self.net,
-            self.rules.rules().topology,
-            self.device,
-        )
-        .map_err(|error| error.to_string())
+        let evaluator = NetEvaluator::load(&runtime, &self.net, self.device)
+            .map_err(|error| error.to_string())?;
+        self.rules.check_net(evaluator.topology())?;
+        Ok(evaluator)
     }
 }
 
@@ -205,5 +210,13 @@ mod tests {
     #[test]
     fn the_command_line_definition_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn a_net_for_the_other_variant_is_refused() {
+        assert!(RulesPreset::Squares.check_net(Topology::Plane).is_ok());
+        assert!(RulesPreset::Donuts.check_net(Topology::Torus).is_ok());
+        assert!(RulesPreset::Squares.check_net(Topology::Torus).is_err());
+        assert!(RulesPreset::Donuts.check_net(Topology::Plane).is_err());
     }
 }

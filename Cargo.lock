@@ -185,6 +185,7 @@ dependencies = [
 name = "bsq-engine"
 version = "0.1.0"
 dependencies = [
+ "bsq-az",
  "bsq-core",
  "bsq-oracle",
  "bsq-players",

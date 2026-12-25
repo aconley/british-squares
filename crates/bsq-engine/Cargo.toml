@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bsq-az = { path = "../bsq-az" }
 bsq-core = { path = "../bsq-core" }
 bsq-oracle = { path = "../bsq-oracle" }
 bsq-players = { path = "../bsq-players" }
