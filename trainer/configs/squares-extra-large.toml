@@ -1,0 +1,5 @@
+# About 5 times as many weights as `squares-large`.
+rules = "squares"
+channels = 128
+blocks = 8
+parallel_games = 500

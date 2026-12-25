@@ -1,0 +1,7 @@
+# Like `squares-large`, but with a deeper search in self-play, which gives the net better
+# moves to learn from. Each round takes up to four times as long.
+rules = "squares"
+channels = 64
+blocks = 6
+simulations = 400
+parallel_games = 500
