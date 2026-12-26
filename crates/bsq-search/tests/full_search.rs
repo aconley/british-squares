@@ -17,14 +17,14 @@ fn check_random_games(rules: Rules) {
         // New for each game, so that some searches start with an empty table.
         let mut searcher = Searcher::new(rules, SquareControl);
         while !position.is_over() {
-            let margin = solution.margin_before_komi(&position).unwrap();
+            let margin = solution.margin_before_komi(&position);
             let result = searcher.search(&position, u32::MAX);
             assert!(result.score.exact);
             assert_eq!(result.score.points, f32::from(margin - rules.komi));
 
             let mut after = position;
             after.play(result.best_move.unwrap()).unwrap();
-            assert_eq!(solution.margin_before_komi(&after), Some(margin));
+            assert_eq!(solution.margin_before_komi(&after), margin);
 
             let square = position.legal_placements().iter().choose(&mut rng);
             position.play_unchecked(square.map_or(Move::Pass, Move::Place));

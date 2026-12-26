@@ -1,13 +1,28 @@
 //! The settings that pick a variant, and which squares are adjacent.
 
-use std::error::Error;
-use std::fmt;
-use std::str::FromStr;
+use serde_with::{DeserializeFromStr, SerializeDisplay};
 
 use crate::{Bitboard, Square};
 
-/// How the edges of the board behave.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// How the edges of the board behave. The text form, also in JSON and other data, is
+/// `plane` or `torus`.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    SerializeDisplay,
+    DeserializeFromStr,
+    strum::Display,
+    strum::EnumString,
+)]
+#[strum(
+    serialize_all = "lowercase",
+    parse_err_ty = ParseTopologyError,
+    parse_err_fn = ParseTopologyError::new
+)]
 pub enum Topology {
     /// The edges are walls, as in British Squares.
     Plane,
@@ -43,45 +58,17 @@ impl Topology {
     }
 }
 
-impl fmt::Display for Topology {
-    /// Writes `plane` or `torus`.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Plane => "plane",
-            Self::Torus => "torus",
-        })
-    }
-}
-
 /// The error from parsing a string that is neither `plane` nor `torus`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid topology {input:?}: expected plane or torus")]
 pub struct ParseTopologyError {
     input: String,
 }
 
-impl fmt::Display for ParseTopologyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "invalid topology {:?}: expected plane or torus",
-            self.input
-        )
-    }
-}
-
-impl Error for ParseTopologyError {}
-
-impl FromStr for Topology {
-    type Err = ParseTopologyError;
-
-    /// Parses exactly `plane` or `torus`.
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "plane" => Ok(Self::Plane),
-            "torus" => Ok(Self::Torus),
-            _ => Err(ParseTopologyError {
-                input: s.to_owned(),
-            }),
+impl ParseTopologyError {
+    fn new(input: &str) -> Self {
+        Self {
+            input: input.to_owned(),
         }
     }
 }
@@ -131,64 +118,54 @@ const COLUMN_E: Bitboard = Bitboard::column(Square::SIDE - 1);
 const ROW_1: Bitboard = Bitboard::row(0);
 const ROW_5: Bitboard = Bitboard::row(Square::SIDE - 1);
 
-/// A column and row one step from a square, possibly off the board.
+/// A move of one square on the torus: how far to go up in column and row, going round
+/// the edge if need be.
 struct Step {
-    col: usize,
-    row: usize,
+    cols: usize,
+    rows: usize,
 }
+
+/// One step right, left, up and down. Going round all the way but one is going back
+/// by one.
+const STEPS: [Step; 4] = [
+    Step { cols: 1, rows: 0 },
+    Step {
+        cols: Square::SIDE - 1,
+        rows: 0,
+    },
+    Step { cols: 0, rows: 1 },
+    Step {
+        cols: 0,
+        rows: Square::SIDE - 1,
+    },
+];
 
 const fn neighbor_table(topology: Topology) -> [Bitboard; Square::COUNT] {
     let mut table = [Bitboard::EMPTY; Square::COUNT];
     let mut index = 0;
-    // `while`, not `for`, throughout: `for` loops are not allowed in `const fn`.
+    // `while`, not `for`: `for` loops are not allowed in `const fn`.
     while index < Square::COUNT {
-        let square = Square::from_index(index).unwrap();
-        let (col, row) = (square.col(), square.row());
-        let steps = match topology {
-            // Stepping off the low edge wraps to a huge number, which
-            // `from_col_row` rejects like any other square off the board.
-            Topology::Plane => [
-                Step {
-                    col: col.wrapping_sub(1),
-                    row,
-                },
-                Step { col: col + 1, row },
-                Step {
-                    col,
-                    row: row.wrapping_sub(1),
-                },
-                Step { col, row: row + 1 },
-            ],
-            // Adding SIDE - 1 steps back by one, around the edge if need be.
-            Topology::Torus => [
-                Step {
-                    col: (col + Square::SIDE - 1) % Square::SIDE,
-                    row,
-                },
-                Step {
-                    col: (col + 1) % Square::SIDE,
-                    row,
-                },
-                Step {
-                    col,
-                    row: (row + Square::SIDE - 1) % Square::SIDE,
-                },
-                Step {
-                    col,
-                    row: (row + 1) % Square::SIDE,
-                },
-            ],
-        };
-        let mut step = 0;
-        while step < steps.len() {
-            if let Some(neighbor) = Square::from_col_row(steps[step].col, steps[step].row) {
-                table[index].insert(neighbor);
-            }
-            step += 1;
-        }
+        table[index] = neighbors_of_one(topology, Square::from_index(index).unwrap());
         index += 1;
     }
     table
+}
+
+const fn neighbors_of_one(topology: Topology, square: Square) -> Bitboard {
+    let mut neighbors = Bitboard::EMPTY;
+    let mut step = 0;
+    // `while`, not `for`: `for` loops are not allowed in `const fn`.
+    while step < STEPS.len() {
+        let col = (square.col() + STEPS[step].cols) % Square::SIDE;
+        let row = (square.row() + STEPS[step].rows) % Square::SIDE;
+        // Only going round the edge leads further away than the next column or row.
+        let went_round = col.abs_diff(square.col()) > 1 || row.abs_diff(square.row()) > 1;
+        if matches!(topology, Topology::Torus) || !went_round {
+            neighbors.insert(Square::from_col_row(col, row).unwrap());
+        }
+        step += 1;
+    }
+    neighbors
 }
 
 #[cfg(test)]

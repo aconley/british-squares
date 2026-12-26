@@ -13,10 +13,10 @@
 //! [`PositionKey`], and the top 8 bits the margin before komi, in two's
 //! complement. The bits between are zero.
 
-use std::error::Error;
-use std::fmt;
+use std::hash::Hasher;
 
 use bsq_core::{PositionKey, Topology};
+use fnv::FnvHasher;
 
 use crate::Solution;
 use crate::position_map::PositionMap;
@@ -33,18 +33,11 @@ const MARGIN_SHIFT: usize = 56;
 
 /// The error from reading bytes that are not an intact tablebase file of this
 /// version. Displays as the reason.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{reason}")]
 pub struct InvalidTablebase {
     reason: &'static str,
 }
-
-impl fmt::Display for InvalidTablebase {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.reason)
-    }
-}
-
-impl Error for InvalidTablebase {}
 
 impl Solution {
     /// The contents of a tablebase file with this solution, for
@@ -119,9 +112,9 @@ const fn topology_code(topology: Topology) -> u8 {
 /// The 64-bit FNV-1a hash of `bytes`. Every step can be undone, so changing any
 /// one byte always changes the result.
 fn checksum(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
+    let mut hasher = FnvHasher::default();
+    hasher.write(bytes);
+    hasher.finish()
 }
 
 #[cfg(test)]

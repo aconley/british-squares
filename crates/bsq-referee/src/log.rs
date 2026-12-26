@@ -1,10 +1,9 @@
 //! The JSON Lines game log. The schema is documented on
 //! [`GameRecord::to_json_line`].
 
-use std::fmt;
 use std::time::Duration;
 
-use bsq_core::{Move, Rules, Side};
+use bsq_core::{Move, Rules, Side, Topology};
 use bsq_players::SearchLimits;
 use serde::{Deserialize, Serialize};
 
@@ -19,34 +18,40 @@ struct LogLine {
     v: u32,
     first: String,
     second: String,
-    topology: String,
+    topology: Topology,
     komi: i8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     movetime_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     depth: Option<u32>,
-    moves: Vec<String>,
-    winner: Option<String>,
+    moves: Vec<Move>,
+    winner: Option<Side>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     margin: Option<i16>,
-    termination: String,
+    termination: Termination,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     move_micros: Option<Vec<u64>>,
 }
 
-/// A log line that [`GameRecord::from_json_line`] could not read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LogParseError(String);
-
-impl fmt::Display for LogParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "bad log line: {}", self.0)
-    }
+/// The part of a log line that says how to read the rest.
+#[derive(Deserialize)]
+struct LogVersion {
+    v: u32,
 }
 
-impl std::error::Error for LogParseError {}
+/// A log line that [`GameRecord::from_json_line`] could not read.
+#[derive(Debug, thiserror::Error)]
+pub enum LogParseError {
+    /// It is not JSON, or not the JSON of a game.
+    #[error("bad log line: {0}")]
+    Json(#[from] serde_json::Error),
+    /// A version of this program with another format wrote it. Holds that format's
+    /// version.
+    #[error("bad log line: unsupported format version {0}")]
+    Version(u32),
+}
 
 impl GameRecord {
     /// The record as one JSON object without line breaks (no trailing
@@ -70,17 +75,14 @@ impl GameRecord {
             v: FORMAT_VERSION,
             first: self.first.clone(),
             second: self.second.clone(),
-            topology: self.rules.topology.to_string(),
+            topology: self.rules.topology,
             komi: self.rules.komi,
             movetime_ms: self.limits.move_time.map(|t| t.as_millis() as u64),
             depth: self.limits.depth,
-            moves: self.moves.iter().map(Move::to_string).collect(),
-            winner: self.winner.map(|side| match side {
-                Side::First => "first".to_owned(),
-                Side::Second => "second".to_owned(),
-            }),
+            moves: self.moves.clone(),
+            winner: self.winner,
             margin: self.margin,
-            termination: self.termination.to_string(),
+            termination: self.termination,
             reason: self.reason.clone(),
             move_micros: with_times.then(|| self.move_micros.clone()),
         };
@@ -90,49 +92,28 @@ impl GameRecord {
     /// Reads a line written by [`to_json_line`](Self::to_json_line). If the
     /// line has no `move_micros`, the record's `move_micros` is empty.
     pub fn from_json_line(line: &str) -> Result<Self, LogParseError> {
-        let bad = |message: String| LogParseError(message);
-        let raw: LogLine = serde_json::from_str(line).map_err(|e| bad(e.to_string()))?;
-        if raw.v != FORMAT_VERSION {
-            return Err(bad(format!("unsupported format version {}", raw.v)));
+        // Checked before the rest, which another version may write differently.
+        let LogVersion { v } = serde_json::from_str(line)?;
+        if v != FORMAT_VERSION {
+            return Err(LogParseError::Version(v));
         }
-        let topology = raw
-            .topology
-            .parse()
-            .map_err(|_| bad(format!("unknown topology {:?}", raw.topology)))?;
-        let moves = raw
-            .moves
-            .iter()
-            .map(|m| m.parse().map_err(|_| bad(format!("invalid move {m:?}"))))
-            .collect::<Result<_, _>>()?;
-        let winner = match raw.winner.as_deref() {
-            None => None,
-            Some("first") => Some(Side::First),
-            Some("second") => Some(Side::Second),
-            Some(other) => return Err(bad(format!("unknown winner {other:?}"))),
-        };
-        let termination = match raw.termination.as_str() {
-            "normal" => Termination::Normal,
-            "resigned" => Termination::Resigned,
-            "illegal-move" => Termination::IllegalMove,
-            "player-failure" => Termination::PlayerFailure,
-            other => return Err(bad(format!("unknown termination {other:?}"))),
-        };
+        let raw: LogLine = serde_json::from_str(line)?;
         Ok(Self {
             first: raw.first,
             second: raw.second,
             rules: Rules {
-                topology,
+                topology: raw.topology,
                 komi: raw.komi,
             },
             limits: SearchLimits {
                 move_time: raw.movetime_ms.map(Duration::from_millis),
                 depth: raw.depth,
             },
-            moves,
+            moves: raw.moves,
             move_micros: raw.move_micros.unwrap_or_default(),
-            winner,
+            winner: raw.winner,
             margin: raw.margin,
-            termination,
+            termination: raw.termination,
             reason: raw.reason,
         })
     }

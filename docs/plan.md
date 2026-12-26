@@ -38,7 +38,7 @@ The engine binary loads the alpha-beta search, the AlphaZero player or the perfe
 
 | Part | Kind | Language | Role |
 | --- | --- | --- | --- |
-| `core` | library | Rust | Rules, bitboards, move generation, symmetries and canonical form, rules config. No dependencies. |
+| `core` | library | Rust | Rules, bitboards, move generation, symmetries and canonical form, rules config. Depends on none of the other crates. |
 | `search` | library | Rust | Live alpha-beta: transposition table, move ordering, iterative deepening, heuristic evaluation |
 | `oracle` | library and CLI | Rust | Full memoized solve and tablebase, for tests, grading, the perfect player and the analysis view |
 | `az` | library | Rust | MCTS, self-play, ONNX inference through `ort` |
@@ -109,7 +109,7 @@ The work splits into 34 commits. Each one is a single logical change, and most l
 | 11 | UI | Board app | TypeScript app (React, Vite), served by the server, board for plane and torus, human vs human through the server | 350 |
 | 12 | UI | Game setup and history | Choose human or engine for each side, komi and variant, move list, undo; a slower pace for engine moves that do not follow a human's | 350 |
 | 13 | Oracle | Benchmarks and faster canonical form | Criterion benchmarks for move generation and `canonical` on both variants; cheaper canonicalization (both boards reflected together in one integer, torus shifts limited to those that center one of a few anchor pieces); expose which symmetry `canonical` chose, which the transposition table and training data need | 300 |
-| 14 | Oracle | Exact solver | Open-addressing hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
+| 14 | Oracle | Exact solver | Hash table, memoized exact-margin solve, playout and state counts (checked against the write-up) | 300 |
 | 15 | Oracle | Tablebase and oracle CLI | Tablebase file format, solve and query commands, opening grid, Donuts default komi of +2 from its value | 300 |
 | 16 | Oracle | Perfect player | A `perfect` player for the engine, the referee and the browser UI, chosen explicitly; solves the variant when a game starts; among equally good moves prefers those after which most replies are mistakes, then picks at random from a seed | 200 |
 | 17 | Alpha-beta | Alpha-beta search | Fixed-depth negamax with alpha-beta that takes any `Heuristic`, tested with made-up ones; exact scores once neither side can affect the other; a piece count as the first heuristic | 250 |

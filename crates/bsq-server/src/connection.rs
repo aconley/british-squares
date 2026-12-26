@@ -11,7 +11,7 @@ use bsq_players::RulesPreset;
 use clap::ValueEnum;
 
 use crate::analysis::Analyst;
-use crate::message::{AsString, ClientMessage, ServerMessage, Variant};
+use crate::message::{ClientMessage, ServerMessage, Variant};
 use crate::session::{Session, Settings};
 
 /// The longest message accepted, in bytes. A real one is far shorter, and a
@@ -110,7 +110,7 @@ fn handle(
         }
         ClientMessage::Play { square } => {
             let session = session.as_mut().ok_or(NO_GAME)?;
-            session.play(square.0)?;
+            session.play(square)?;
         }
         ClientMessage::Undo {} => {
             let session = session.as_mut().ok_or(NO_GAME)?;
@@ -130,7 +130,7 @@ fn welcome(settings: &Settings) -> ServerMessage {
         variants: RulesPreset::value_variants()
             .iter()
             .map(|preset| Variant {
-                topology: AsString(preset.rules().topology),
+                topology: preset.rules().topology,
                 default_komi: preset.rules().komi,
             })
             .collect(),

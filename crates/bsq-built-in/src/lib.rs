@@ -11,7 +11,8 @@ use clap::ValueEnum;
 
 /// A player that can be chosen by its name alone. The help of the command line shows
 /// the descriptions below.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum BuiltInPlayer {
     /// Searches, looking only at its own next move.
     Easy,
@@ -36,22 +37,12 @@ impl BuiltInPlayer {
 
     /// The player called `name`, such as `easy`, if there is one.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::all()
-            .iter()
-            .copied()
-            .find(|player| player.name() == name)
+        Self::from_str(name, false).ok()
     }
 
     /// What people call it: a lowercase word.
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Easy => "easy",
-            Self::Medium => "medium",
-            Self::Hard => "hard",
-            Self::Greedy => "greedy",
-            Self::Random => "random",
-            Self::Perfect => "perfect",
-        }
+        self.into()
     }
 
     /// Builds the player, whose random choices are determined by `seed`.

@@ -10,7 +10,7 @@ use bsq_core::{Move, Position, Topology};
 use bsq_oracle::Solution;
 use tokio::task::JoinSet;
 
-use crate::message::{Analysis, AsString, MoveValue};
+use crate::message::{Analysis, MoveValue};
 
 /// Analyzes the games of one browser, while that is turned on.
 #[derive(Default)]
@@ -63,18 +63,12 @@ impl Analyst {
 /// Looks up `position` and what follows from each placement.
 fn look_up(position: &Position, solution: &Solution) -> Analysis {
     let final_margin = |position: &Position| {
-        let before_komi = solution
-            .margin_before_komi(position)
-            .expect("the solution holds every position of its variant");
+        let before_komi = solution.margin_before_komi(position);
         i16::from(before_komi) - i16::from(position.rules().komi)
     };
-    let moves = position.legal_placements().iter().map(|square| {
-        let mut after = *position;
-        after.play_unchecked(Move::Place(square));
-        MoveValue {
-            square: AsString(square),
-            margin: final_margin(&after),
-        }
+    let moves = position.legal_placements().iter().map(|square| MoveValue {
+        square,
+        margin: final_margin(&position.after(Move::Place(square))),
     });
     Analysis::Solved {
         margin: final_margin(position),

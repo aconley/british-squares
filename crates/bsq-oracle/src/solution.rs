@@ -45,15 +45,18 @@ impl Solution {
         self.topology
     }
 
-    /// The margin from `position` under perfect play, or `None` if
-    /// no game of this variant reaches `position`. Unlike
+    /// The margin from `position` under perfect play. Unlike
     /// [`Position::margin`], this leaves komi out, whatever the position's rules
     /// say.
-    pub fn margin_before_komi(&self, position: &Position) -> Option<i8> {
-        if position.rules().topology != self.topology {
-            return None;
-        }
-        self.margins.get(PositionKey::new(position))
+    ///
+    /// # Panics
+    ///
+    /// Panics if `position` is of another variant, or if no game reaches it.
+    pub fn margin_before_komi(&self, position: &Position) -> i8 {
+        assert_eq!(position.rules().topology, self.topology, "the variant");
+        self.margins
+            .get(PositionKey::new(position))
+            .expect("the solution holds every position that a game can reach")
     }
 }
 
@@ -113,14 +116,14 @@ mod tests {
             let topology = Topology::Torus;
             solution.margin_before_komi(&Position::new(Rules { topology, komi }))
         };
-        assert!(margin_at(0).is_some());
         assert_eq!(margin_at(7), margin_at(0));
     }
 
     #[test]
-    fn a_position_of_the_other_variant_has_no_margin() {
+    #[should_panic(expected = "the variant")]
+    fn a_position_of_the_other_variant_is_rejected() {
         let solution = Solution::compute(Topology::Torus);
         let squares = Position::new(Rules::BRITISH_SQUARES);
-        assert_eq!(solution.margin_before_komi(&squares), None);
+        solution.margin_before_komi(&squares);
     }
 }

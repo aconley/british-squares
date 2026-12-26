@@ -33,7 +33,8 @@
 use std::num::NonZeroU32;
 
 use bsq_core::{Move, Outcome, Position, Square};
-use rand::{Rng, RngExt};
+use rand::Rng;
+use rand_distr::{Distribution, Exp1};
 
 use crate::{Evaluator, EvaluatorError, Judgment, NetInput};
 
@@ -87,16 +88,24 @@ pub fn search_trees(
         if leaves.is_empty() {
             continue;
         }
-        let inputs: Vec<NetInput> = leaves
-            .iter()
-            .map(|leaf| NetInput::new(&leaf.position))
-            .collect();
-        let judgments = evaluator.evaluate(&inputs)?;
+        let judgments = judge(&leaves, evaluator)?;
         for ((tree, leaf), judgment) in waiting.into_iter().zip(leaves).zip(&judgments) {
             tree.expand(leaf, judgment);
         }
     }
     Ok(trees.iter().map(Tree::result).collect())
+}
+
+/// Lets `evaluator` judge the positions of `leaves`, all at once and in the same order.
+pub(crate) fn judge(
+    leaves: &[Leaf],
+    evaluator: &mut impl Evaluator,
+) -> Result<Vec<Judgment>, EvaluatorError> {
+    let inputs: Vec<NetInput> = leaves
+        .iter()
+        .map(|leaf| NetInput::new(&leaf.position))
+        .collect();
+    evaluator.evaluate(&inputs)
 }
 
 /// A move in the tree, and the position after it. The root stands for the
@@ -223,10 +232,7 @@ impl Tree {
         // Dirichlet distribution with parameter 1.
         let root = &self.nodes[ROOT];
         let children = root.first_child..root.first_child + root.child_count;
-        let noise: Vec<f32> = children
-            .clone()
-            .map(|_| -(1.0 - rng.random::<f32>()).ln())
-            .collect();
+        let noise: Vec<f32> = Exp1.sample_iter(rng).take(root.child_count).collect();
         let total: f32 = noise.iter().sum();
         for (node, noise) in self.nodes[children].iter_mut().zip(noise) {
             node.prior = (1.0 - ROOT_NOISE) * node.prior + ROOT_NOISE * noise / total;
@@ -497,8 +503,7 @@ mod tests {
             let result = search_tree(&position, &mut JudgeWith(uniform_judgment), simulations(2000)).unwrap();
             let result_of = |position: &Position| {
                 let margin = Solution::shared(Topology::Torus)
-                    .margin_before_komi(position)
-                    .unwrap();
+                    .margin_before_komi(position);
                 (margin - position.rules().komi).signum()
             };
             let mut after = position;

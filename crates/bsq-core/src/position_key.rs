@@ -41,9 +41,9 @@ impl PositionKey {
     #[inline]
     pub const fn slot(self, slot_bits: u32) -> usize {
         // Fibonacci hashing: multiplying by 2^64 divided by the golden ratio
-        // spreads the key over the high bits, which pick the slot. In the solver's
-        // table this spreads positions as evenly as random numbers would, and the
-        // general-purpose hash functions we tried were not faster.
+        // spreads the key over the high bits, which pick the slot. It spreads
+        // positions as evenly as random numbers would, and the general-purpose hash
+        // functions we tried were not faster.
         const MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
         (self.0.wrapping_mul(MULTIPLIER) >> (u64::BITS - slot_bits)) as usize
     }

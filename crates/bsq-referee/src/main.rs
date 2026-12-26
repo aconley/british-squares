@@ -29,8 +29,8 @@ enum Command {
     ///
     /// The players alternate who moves first, and the totals are printed at the
     /// end. A player SPEC is the name of a built-in player, which may take a seed, as
-    /// in `random:7`, or `cmd:<command line>` for an engine subprocess; the command
-    /// line is split on whitespace, so its arguments cannot contain spaces or quotes.
+    /// in `random:7`, or `cmd:<command line>` for an engine subprocess; in the
+    /// command line, an argument that contains spaces or backslashes needs quotes, as in a shell.
     /// `perfect` solves the game before the first one starts, which takes about ten
     /// seconds for British Squares.
     ///

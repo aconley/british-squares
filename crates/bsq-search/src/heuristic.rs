@@ -130,7 +130,7 @@ mod tests {
         for _ in 0..200 {
             let mut position = Position::new(rules);
             while !evaluate(&position, &PieceMargin).exact {
-                let margin = solution.margin_before_komi(&position).unwrap() - rules.komi;
+                let margin = solution.margin_before_komi(&position) - rules.komi;
                 let expected = match position.to_move() {
                     Side::First => i32::from(POINT) * i32::from(margin),
                     Side::Second => i32::from(-POINT) * i32::from(margin),

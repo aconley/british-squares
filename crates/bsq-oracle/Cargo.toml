@@ -11,7 +11,10 @@ publish.workspace = true
 bsq-core = { path = "../bsq-core" }
 bsq-players = { path = "../bsq-players" }
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
+fnv = "1.0.7"
 rand = "0.10"
+rustc-hash = "2.1.5"
+thiserror = "2"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

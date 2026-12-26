@@ -29,6 +29,27 @@ pub fn describe_spec(subject: &str) -> String {
     )
 }
 
+/// Prints a table with its columns lined up: the first to the left, the others to the
+/// right.
+pub fn print_table<const COLUMNS: usize>(
+    header: [&str; COLUMNS],
+    rows: impl IntoIterator<Item = [String; COLUMNS]>,
+) {
+    let mut lines = vec![header.map(str::to_owned)];
+    lines.extend(rows);
+    let widths: [usize; COLUMNS] = std::array::from_fn(|column| {
+        let widths = lines.iter().map(|line| line[column].chars().count());
+        widths.max().unwrap_or(0)
+    });
+    for line in &lines {
+        print!("{:<width$}", line[0], width = widths[0]);
+        for (cell, width) in line.iter().zip(widths).skip(1) {
+            print!("  {cell:>width$}");
+        }
+        println!();
+    }
+}
+
 /// The options that say which game is played and how hard players may think.
 #[derive(Args)]
 pub struct GameOptions {

@@ -1,13 +1,16 @@
 //! The state of a game and the rules for moving.
 
-use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
+use serde_with::{DeserializeFromStr, SerializeDisplay};
+
 use crate::{Bitboard, Rules, Square};
 
-/// One of the two players.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// One of the two players: `first` or `second` in JSON and other data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Side {
     /// The player who moves first.
     First = 0,
@@ -26,8 +29,8 @@ impl Side {
     }
 }
 
-/// One turn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// One turn. In JSON and other data, it is the text that it prints as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, SerializeDisplay, DeserializeFromStr)]
 pub enum Move {
     /// Put a piece on the square.
     Place(Square),
@@ -46,22 +49,11 @@ impl fmt::Display for Move {
 }
 
 /// The error from parsing a string that is neither a square nor `pass`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid move {input:?}: expected a1 to e5 or pass")]
 pub struct ParseMoveError {
     input: String,
 }
-
-impl fmt::Display for ParseMoveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "invalid move {:?}: expected a1 to e5 or pass",
-            self.input
-        )
-    }
-}
-
-impl Error for ParseMoveError {}
 
 impl FromStr for Move {
     type Err = ParseMoveError;
@@ -87,16 +79,9 @@ pub enum Outcome {
 }
 
 /// The error from playing a move that the rules do not allow.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("illegal move: {0}")]
 pub struct IllegalMove(pub Move);
-
-impl fmt::Display for IllegalMove {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "illegal move: {}", self.0)
-    }
-}
-
-impl Error for IllegalMove {}
 
 /// The pieces on the board and whose turn it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -189,6 +174,16 @@ impl Position {
             self.blocked[opponent as usize] |= self.rules.topology.neighbors(square);
         }
         self.to_move = opponent;
+    }
+
+    /// The position after `mv`, which must be legal: see
+    /// [`play_unchecked`](Self::play_unchecked).
+    #[inline]
+    #[must_use]
+    pub fn after(&self, mv: Move) -> Self {
+        let mut after = *self;
+        after.play_unchecked(mv);
+        after
     }
 
     /// Whether neither side can place another piece.

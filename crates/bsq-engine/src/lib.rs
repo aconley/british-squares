@@ -6,7 +6,6 @@
 //! without a process; the `bsq-engine` binary connects it to stdin and stdout.
 
 use std::io::{self, BufRead, Write};
-use std::ops::ControlFlow;
 
 use bsq_core::{Move, Rules, Side, display_board};
 use bsq_players::{Game, Player, PlayerError, SearchLimits, SearchReport};
@@ -67,116 +66,101 @@ impl<'a, P: Player + ?Sized> Engine<'a, P> {
             if input.read_until(b'\n', &mut buffer)? == 0 {
                 break;
             }
-            let Ok(line) = std::str::from_utf8(&buffer) else {
-                writeln!(output, "error syntax not utf-8")?;
-                output.flush()?;
-                continue;
+            let reply = match std::str::from_utf8(&buffer) {
+                Ok(line) if line.trim().is_empty() => continue,
+                Ok(line) => match Command::parse(line.trim_end_matches(['\r', '\n'])) {
+                    Ok(Command::Quit) => break,
+                    Ok(command) => self.answer(command, &mut output)?,
+                    Err(error) => error.to_reply(),
+                },
+                Err(_) => error(ErrorKind::Syntax, "not utf-8"),
             };
-            let line = line.trim_end_matches(['\r', '\n']);
-            if line.trim().is_empty() {
-                continue;
-            }
-            let flow = match Command::parse(line) {
-                Ok(command) => self.handle(command, &mut output)?,
-                Err(error) => {
-                    writeln!(output, "{}", error.to_reply())?;
-                    ControlFlow::Continue(())
-                }
-            };
+            writeln!(output, "{reply}")?;
             output.flush()?;
-            if flow.is_break() {
-                break;
-            }
         }
         output.flush()
     }
 
-    /// Starts a new game and tells the player about it.
-    fn start(&mut self, rules: Rules) {
-        self.setup = Some(self.player.new_game(rules));
-        self.game = Game::new(rules);
-    }
-
-    /// Answers one parsed command, writing any progress lines and then
-    /// exactly one terminal reply line, except for `quit`, which gets no
-    /// reply. Returns [`ControlFlow::Break`] after `quit`, so that the caller
-    /// stops serving. A failing command leaves the game as it was.
-    fn handle(&mut self, command: Command, out: &mut impl Write) -> io::Result<ControlFlow<()>> {
-        let written = match command {
+    /// Carries out one command and returns the reply that ends the answer. Writes the
+    /// lines that come before it, if there are any, to `out`. A failing command leaves
+    /// the game as it was.
+    fn answer(&mut self, command: Command, out: &mut impl Write) -> io::Result<Reply> {
+        Ok(match command {
             Command::Protocol { version } if version == PROTOCOL_VERSION => {
-                writeln!(out, "{}", Reply::Protocol { version })
+                Reply::Protocol { version }
             }
             Command::Protocol { version } => error(
-                out,
                 ErrorKind::Version,
                 format!("unsupported version {version}; this engine speaks {PROTOCOL_VERSION}"),
             ),
-            Command::Rules(rules) => {
-                self.start(rules);
-                writeln!(out, "{}", Reply::Ok)
-            }
-            Command::NewGame => {
-                self.start(self.game.rules());
-                writeln!(out, "{}", Reply::Ok)
-            }
+            Command::Rules(rules) => self.start(rules),
+            Command::NewGame => self.start(self.game.rules()),
             Command::Position { moves } => match Game::from_moves(self.game.rules(), moves) {
                 Ok(game) => {
                     self.game = game;
-                    writeln!(out, "{}", Reply::Ok)
+                    Reply::Ok
                 }
-                Err(illegal) => error(out, ErrorKind::Illegal, illegal.0.to_string()),
+                Err(illegal) => error(ErrorKind::Illegal, illegal.0.to_string()),
             },
-            Command::Play(_) if self.game.is_over() => {
-                error(out, ErrorKind::GameOver, "the game is over")
+            Command::Play(_) | Command::Choose(_) if self.game.is_over() => {
+                error(ErrorKind::GameOver, "the game is over")
             }
             Command::Play(mv) => match self.game.play(mv) {
-                Ok(()) => writeln!(out, "{}", Reply::Ok),
-                Err(illegal) => error(out, ErrorKind::Illegal, illegal.0.to_string()),
+                Ok(()) => Reply::Ok,
+                Err(illegal) => error(ErrorKind::Illegal, illegal.0.to_string()),
             },
-            Command::Choose(_) if self.game.is_over() => {
-                error(out, ErrorKind::GameOver, "the game is over")
-            }
-            Command::Choose(limits) => {
-                let choice = self
-                    .setup
-                    .get_or_insert_with(|| self.player.new_game(self.game.rules()))
-                    .clone()
-                    .and_then(|()| self.player.choose_move(&self.game, &search_limits(limits)));
-                match choice {
-                    Ok(Some(mv)) if self.game.position().is_legal(mv) => {
-                        if let Some(report) = self.player.last_search() {
-                            write_search_info(out, &report)?;
-                        }
-                        writeln!(out, "{}", Reply::BestMove(mv))
-                    }
-                    // The rest are player bugs or breakdowns.
-                    Ok(Some(mv)) => {
-                        error(out, ErrorKind::Failed, format!("chose illegal move {mv}"))
-                    }
-                    Ok(None) => error(
-                        out,
-                        ErrorKind::Failed,
-                        "chose no move although the game is not over",
-                    ),
-                    Err(PlayerError::Resigned) => writeln!(out, "{}", Reply::Resign),
-                    Err(PlayerError::Failed(reason)) => {
-                        error(out, ErrorKind::Failed, reason.replace(['\r', '\n'], " "))
-                    }
-                }
-            }
-            Command::Legal => writeln!(out, "{}", Reply::Legal(self.legal_moves())),
+            Command::Choose(limits) => self.choose(limits, out)?,
+            Command::Legal => Reply::Legal(self.legal_moves()),
             Command::Show => {
-                let position = self.game.position();
-                let board =
-                    display_board(position.pieces(Side::First), position.pieces(Side::Second));
-                for row in board.to_string().lines() {
-                    writeln!(out, "{}", Reply::Board(row.to_owned()))?;
-                }
-                writeln!(out, "{}", Reply::Ok)
+                self.write_board(out)?;
+                Reply::Ok
             }
-            Command::Quit => return Ok(ControlFlow::Break(())),
-        };
-        written.map(|()| ControlFlow::Continue(()))
+            Command::Quit => unreachable!("`serve` stops at `quit`"),
+        })
+    }
+
+    /// Starts a new game and tells the player about it.
+    fn start(&mut self, rules: Rules) -> Reply {
+        self.setup = Some(self.player.new_game(rules));
+        self.game = Game::new(rules);
+        Reply::Ok
+    }
+
+    /// Lets the player choose a move in a game that is not over. Writes what its search
+    /// found to `out`, if it says so.
+    fn choose(&mut self, limits: ChooseLimits, out: &mut impl Write) -> io::Result<Reply> {
+        let choice = self
+            .setup
+            .get_or_insert_with(|| self.player.new_game(self.game.rules()))
+            .clone()
+            .and_then(|()| self.player.choose_move(&self.game, &search_limits(limits)));
+        Ok(match choice {
+            Ok(Some(mv)) if self.game.position().is_legal(mv) => {
+                if let Some(report) = self.player.last_search() {
+                    write_search_info(out, &report)?;
+                }
+                Reply::BestMove(mv)
+            }
+            Err(PlayerError::Resigned) => Reply::Resign,
+            // The rest are player bugs or breakdowns.
+            Ok(Some(mv)) => error(ErrorKind::Failed, format!("chose illegal move {mv}")),
+            Ok(None) => error(
+                ErrorKind::Failed,
+                "chose no move although the game is not over",
+            ),
+            Err(PlayerError::Failed(reason)) => {
+                error(ErrorKind::Failed, reason.replace(['\r', '\n'], " "))
+            }
+        })
+    }
+
+    fn write_board(&self, out: &mut impl Write) -> io::Result<()> {
+        let position = self.game.position();
+        let board = display_board(position.pieces(Side::First), position.pieces(Side::Second));
+        for row in board.to_string().lines() {
+            writeln!(out, "{}", Reply::Board(row.to_owned()))?;
+        }
+        Ok(())
     }
 
     /// The legal placements, or a pass when there are none and the game goes
@@ -229,12 +213,11 @@ fn write_search_info(out: &mut impl Write, report: &SearchReport) -> io::Result<
     Ok(())
 }
 
-fn error(out: &mut impl Write, kind: ErrorKind, detail: impl Into<String>) -> io::Result<()> {
-    let reply = Reply::Error {
+fn error(kind: ErrorKind, detail: impl Into<String>) -> Reply {
+    Reply::Error {
         kind,
         detail: Some(detail.into()),
-    };
-    writeln!(out, "{reply}")
+    }
 }
 
 #[cfg(test)]

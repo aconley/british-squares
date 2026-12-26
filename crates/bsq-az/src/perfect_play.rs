@@ -26,10 +26,10 @@
 
 use std::collections::HashSet;
 
-use bsq_az::TrainingRecord;
+use bsq_az::{TrainingRecord, random_placement, with_random_komi};
 use bsq_core::{Bitboard, Move, Position, Rules, Side, Square};
 use bsq_oracle::Solution;
-use rand::{Rng, RngExt, seq::IteratorRandom};
+use rand::{Rng, RngExt};
 
 use crate::grade::{SolvedPosition, correct_placements};
 
@@ -58,13 +58,9 @@ pub fn solved_records(
 ) -> Vec<TrainingRecord> {
     let left_out = positions_to_leave_out(graded);
     let solution = Solution::shared(settings.rules.topology);
-    let spread = settings.komi_spread;
     let mut records = Vec::new();
     for _ in 0..settings.games {
-        let rules = Rules {
-            komi: settings.rules.komi + rng.random_range(-spread..=spread),
-            ..settings.rules
-        };
+        let rules = with_random_komi(settings.rules, settings.komi_spread, rng);
         let mut positions = play_game(rules, settings.random_moves, solution, rng);
         positions.retain(|(position, _)| !is_among(position, &left_out));
         for (position, correct) in positions {
@@ -125,31 +121,17 @@ fn play_game(
 /// Plays on from `position` to the end of the game. Both sides get the best margin that
 /// they can, and choose at random between moves that are equally good.
 fn play_perfectly(mut position: Position, solution: &Solution, rng: &mut impl Rng) -> Position {
-    let margin = |position: &Position| {
-        solution
-            .margin_before_komi(position)
-            .expect("the solution holds every position")
-    };
     // Perfect play never changes the margin that the game will end with.
-    let final_margin = margin(&position);
+    let final_margin = solution.margin_before_komi(&position);
     while !position.is_over() {
         let keeps_margin = |square: &Square| {
-            let mut after = position;
-            after.play_unchecked(Move::Place(*square));
-            margin(&after) == final_margin
+            let after = position.after(Move::Place(*square));
+            solution.margin_before_komi(&after) == final_margin
         };
         let best = Bitboard::from_squares(position.legal_placements().iter().filter(keeps_margin));
         position.play_unchecked(random_placement(best, rng));
     }
     position
-}
-
-/// One of `placements`, or a pass if there are none.
-fn random_placement(placements: Bitboard, rng: &mut impl Rng) -> Move {
-    placements
-        .iter()
-        .choose(rng)
-        .map_or(Move::Pass, Move::Place)
 }
 
 /// The same share for each of `squares`, adding up to 1.
@@ -184,7 +166,7 @@ mod tests {
         let solution = Solution::shared(RULES.topology);
         let draws = positions
             .iter()
-            .filter(|(position, _)| solution.margin_before_komi(position) == Some(RULES.komi));
+            .filter(|(position, _)| solution.margin_before_komi(position) == RULES.komi);
         draws.count() as f64 / positions.len() as f64
     }
 
@@ -213,10 +195,7 @@ mod tests {
             let end = play_perfectly(position, solution, &mut rng);
             assert!(end.is_over());
             let margin = end.margin() + i16::from(RULES.komi);
-            assert_eq!(
-                Some(margin),
-                solution.margin_before_komi(&position).map(i16::from)
-            );
+            assert_eq!(margin, i16::from(solution.margin_before_komi(&position)));
         }
     }
 

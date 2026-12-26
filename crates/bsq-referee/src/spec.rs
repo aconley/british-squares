@@ -10,8 +10,9 @@ use crate::subprocess::SubprocessPlayer;
 ///
 /// - the name of a [`BuiltInPlayer`], optionally with a seed as in `random:7`;
 ///   without one, `default_seed` is used;
-/// - `cmd:<command line>`, an engine subprocess. The line is split on
-///   whitespace, so arguments cannot contain spaces or quotes.
+/// - `cmd:<command line>`, an engine subprocess. The line is split
+///   into words as a shell does it, so an argument with spaces
+///   or backslashes needs quotes.
 ///
 /// A built-in player is named `kind:seed` with the seed it was actually given
 /// (`random` with a default seed of 9 is `random:9`), so that a log says how to
@@ -31,10 +32,10 @@ pub fn player_from_spec(
     reply_timeout: Duration,
 ) -> Result<Box<dyn Player>, String> {
     if let Some(line) = spec.strip_prefix("cmd:") {
-        let mut words = line.split_whitespace();
-        let program = words.next().ok_or("`cmd:` needs a command")?;
-        let args: Vec<String> = words.map(str::to_owned).collect();
-        let player = SubprocessPlayer::spawn(spec.to_owned(), program, &args, reply_timeout)?;
+        let words = shlex::split(line)
+            .ok_or("the command of `cmd:` has an open quote or ends in a backslash")?;
+        let (program, args) = words.split_first().ok_or("`cmd:` needs a command")?;
+        let player = SubprocessPlayer::spawn(spec.to_owned(), program, args, reply_timeout)?;
         return Ok(Box::new(player));
     }
     let (kind, seed) = match spec.split_once(':') {
@@ -136,7 +137,15 @@ mod tests {
 
     #[test]
     fn bad_specs_are_rejected_with_a_message() {
-        for spec in ["", "chess", "random:x", "random:", "cmd:", "cmd:   "] {
+        for spec in [
+            "",
+            "chess",
+            "random:x",
+            "random:",
+            "cmd:",
+            "cmd:   ",
+            "cmd:'open",
+        ] {
             assert!(player_from_spec(spec, 0, TIMEOUT).is_err(), "{spec:?}");
         }
     }

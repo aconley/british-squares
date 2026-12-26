@@ -46,135 +46,162 @@ from bsq_trainer.export import export_net
 from bsq_trainer.net import BoardNet
 from bsq_trainer.onnx_runtime import cuda_library_folders, library_path
 from bsq_trainer.self_play_examples import load_records
-from bsq_trainer.self_train import LossWeights, train
+from bsq_trainer.self_train import Losses, LossWeights, train
 
 REPOSITORY = Path(__file__).parents[2]
 
 
 def learn(folder: Path, config: Config, rounds: int, device: str) -> None:
     """Goes on with the run in `folder`, or starts it, until it has had `rounds` rounds."""
-    for name in ("nets", "games"):
-        (folder / name).mkdir(parents=True, exist_ok=True)
-    _check_config(folder / "config.json", config)
+    run = _Run(folder, config, device)
+    if run.rounds_done >= rounds:
+        print(f"{folder} has had {run.rounds_done} rounds already. Raise --rounds for more.")
+    while run.rounds_done < rounds:
+        run.do_round()
 
-    torch.manual_seed(config.seed)
-    net = BoardNet(config.rules, config.channels, config.blocks, config.design).to(device)
-    optimizer = torch.optim.AdamW(net.parameters(), lr=config.learning_rate)
-    checkpoint = folder / "checkpoint.pt"
-    done = 0
-    if checkpoint.exists():
-        state = torch.load(checkpoint, map_location=device, weights_only=True)
-        net.load_state_dict(state["net"])
-        optimizer.load_state_dict(state["optimizer"])
-        done = state["rounds"]
-    else:
-        export_net(net, _net_file(folder, 0))
-    _forget_unfinished_round(folder / "log.jsonl", done)
-    if done >= rounds:
-        print(f"{folder} has had {done} rounds already. Raise --rounds for more.")
 
-    for this_round in range(done + 1, rounds + 1):
+class _Run:
+    """A run and everything in its folder."""
+
+    def __init__(self, folder: Path, config: Config, device: str) -> None:
+        """Starts the run, or gets ready to go on after its last finished round."""
+        self.folder = folder
+        self.config = config
+        self.device = device
+        for name in ("nets", "games"):
+            (folder / name).mkdir(parents=True, exist_ok=True)
+        self._check_config()
+
+        torch.manual_seed(config.seed)
+        net = BoardNet(config.rules, config.channels, config.blocks, config.design)
+        self.net = net.to(device)
+        self.optimizer = torch.optim.AdamW(net.parameters(), lr=config.learning_rate)
+        self.rounds_done = 0
+        self.checkpoint = folder / "checkpoint.pt"
+        if self.checkpoint.exists():
+            self._load_checkpoint()
+        else:
+            export_net(net, self._net_file(0))
+        self.log = folder / "log.jsonl"
+        self._forget_unfinished_round()
+
+    def do_round(self) -> None:
+        """Plays, trains, exports and grades once, as the module documentation explains."""
+        this_round = self.rounds_done + 1
         start = time.monotonic()
-        _play(folder, config, this_round, device)
+        self._play(this_round)
         played = time.monotonic()
-
-        first = max(1, this_round + 1 - config.window)
-        records = load_records(_games_file(folder, i) for i in range(first, this_round + 1))
-        new_positions = len(np.load(_games_file(folder, this_round), mmap_mode="r"))
-        losses = train(
-            net,
-            optimizer,
-            records,
-            steps=max(1, config.uses * new_positions // config.batch_size),
-            batch_size=config.batch_size,
-            weights=LossWeights(config.score_weight, config.ownership_weight),
-            rng=np.random.default_rng([config.seed, this_round]),
-        )
-        export_net(net, _net_file(folder, this_round))
+        new_positions = len(np.load(self._games_file(this_round), mmap_mode="r"))
+        losses = self._train(this_round, new_positions)
+        export_net(self.net, self._net_file(this_round))
         trained = time.monotonic()
 
         entry = {
             "round": this_round,
             "positions": new_positions,
             "losses": dataclasses.asdict(losses),
-            "mistakes": _grade(folder, config, this_round, device),
+            "mistakes": self._grade(this_round),
             "seconds": {"play": round(played - start), "train": round(trained - played)},
         }
-        with (folder / "log.jsonl").open("a") as log:
+        with self.log.open("a") as log:
             log.write(json.dumps(entry) + "\n")
         _report(entry)
+        self.rounds_done = this_round
+        self._save_checkpoint()
 
+    def _check_config(self) -> None:
+        """Saves the settings of a new run, or checks that an old one had the same."""
+        file = self.folder / "config.json"
+        if not file.exists():
+            file.write_text(self.config.model_dump_json(indent=2) + "\n")
+        elif Config.model_validate_json(file.read_text()) != self.config:
+            raise SystemExit(f"{file} has other settings. Use the same ones, or another folder.")
+
+    def _load_checkpoint(self) -> None:
+        state = torch.load(self.checkpoint, map_location=self.device, weights_only=True)
+        self.net.load_state_dict(state["net"])
+        self.optimizer.load_state_dict(state["optimizer"])
+        self.rounds_done = state["rounds"]
+
+    def _save_checkpoint(self) -> None:
         state = {
-            "net": net.state_dict(),
-            "optimizer": optimizer.state_dict(),
-            "rounds": this_round,
+            "net": self.net.state_dict(),
+            "optimizer": self.optimizer.state_dict(),
+            "rounds": self.rounds_done,
         }
         # Written under another name first, so that stopping now loses nothing.
-        partial = checkpoint.with_suffix(".partial")
+        partial = self.checkpoint.with_suffix(".partial")
         torch.save(state, partial)
-        os.replace(partial, checkpoint)
+        os.replace(partial, self.checkpoint)
 
+    def _forget_unfinished_round(self) -> None:
+        """Drops the line of a round that was interrupted before its checkpoint."""
+        if self.log.exists():
+            lines = self.log.read_text().splitlines(keepends=True)
+            self.log.write_text("".join(lines[: self.rounds_done]))
 
-def _check_config(file: Path, config: Config) -> None:
-    """Saves the settings of a new run, or checks that an old one had the same."""
-    if not file.exists():
-        file.write_text(config.model_dump_json(indent=2) + "\n")
-    elif Config.model_validate_json(file.read_text()) != config:
-        raise SystemExit(f"{file} has other settings. Use the same ones, or another folder.")
+    def _play(self, this_round: int) -> None:
+        config = self.config
+        if config.teacher is Teacher.SELF_PLAY:
+            how_to_play = [
+                "self-play",
+                *self._net_options(this_round - 1),
+                f"--simulations={config.simulations}",
+                f"--parallel-games={config.parallel_games}",
+            ]
+        else:
+            how_to_play = [
+                "perfect-play",
+                f"--rules={config.rules}",
+                f"--random-moves={config.random_moves}",
+            ]
+        _run_bsq_az(
+            *how_to_play,
+            f"--komi-spread={config.komi_spread}",
+            f"--games={config.games}",
+            # Different for each round, and for runs with different seeds.
+            f"--seed={config.seed * 1_000_000 + this_round}",
+            f"--out={self._games_file(this_round)}",
+        )
 
+    def _train(self, this_round: int, new_positions: int) -> Losses:
+        """Trains the net on the games of the last few rounds."""
+        config = self.config
+        first = max(1, this_round + 1 - config.window)
+        return train(
+            self.net,
+            self.optimizer,
+            load_records(self._games_file(i) for i in range(first, this_round + 1)),
+            steps=max(1, config.uses * new_positions // config.batch_size),
+            batch_size=config.batch_size,
+            weights=LossWeights(config.score_weight, config.ownership_weight),
+            rng=np.random.default_rng([config.seed, this_round]),
+        )
 
-def _forget_unfinished_round(log: Path, done: int) -> None:
-    """Drops the line of a round that was interrupted before its checkpoint."""
-    if log.exists():
-        lines = log.read_text().splitlines(keepends=True)
-        log.write_text("".join(lines[:done]))
+    def _grade(self, this_round: int) -> dict[str, float]:
+        """The share of mistakes without and with a search.
 
+        It uses the same positions and simulations whatever the settings of the run, so
+        that the grades of different runs can be compared.
+        """
+        grade: dict[str, float] = json.loads(_run_bsq_az("grade", *self._net_options(this_round)))
+        return grade
 
-def _play(folder: Path, config: Config, this_round: int, device: str) -> None:
-    if config.teacher is Teacher.SELF_PLAY:
-        how_to_play = [
-            "self-play",
-            *_net_options(folder, config, this_round - 1, device),
-            f"--simulations={config.simulations}",
-            f"--parallel-games={config.parallel_games}",
+    def _net_options(self, after_round: int) -> list[str]:
+        """The options that playing and grading have in common."""
+        return [
+            f"--net={self._net_file(after_round)}",
+            f"--rules={self.config.rules}",
+            f"--onnx-runtime={library_path()}",
+            # On a Mac, only the training uses the graphics card (mps).
+            f"--device={'cuda' if self.device == 'cuda' else 'cpu'}",
         ]
-    else:
-        how_to_play = [
-            "perfect-play",
-            f"--rules={config.rules}",
-            f"--random-moves={config.random_moves}",
-        ]
-    _run_bsq_az(
-        *how_to_play,
-        f"--komi-spread={config.komi_spread}",
-        f"--games={config.games}",
-        # Different for each round, and for runs with different seeds.
-        f"--seed={config.seed * 1_000_000 + this_round}",
-        f"--out={_games_file(folder, this_round)}",
-    )
 
+    def _net_file(self, after_round: int) -> Path:
+        return self.folder / "nets" / f"{after_round:04}.onnx"
 
-def _grade(folder: Path, config: Config, this_round: int, device: str) -> dict[str, float]:
-    """The share of mistakes without and with a search.
-
-    It uses the same positions and simulations whatever the settings of the run, so
-    that the grades of different runs can be compared.
-    """
-    grade: dict[str, float] = json.loads(
-        _run_bsq_az("grade", *_net_options(folder, config, this_round, device))
-    )
-    return grade
-
-
-def _net_options(folder: Path, config: Config, this_round: int, device: str) -> list[str]:
-    """The options that playing and grading have in common."""
-    return [
-        f"--net={_net_file(folder, this_round)}",
-        f"--rules={config.rules}",
-        f"--onnx-runtime={library_path()}",
-        # On a Mac, only the training uses the graphics card (mps).
-        f"--device={'cuda' if device == 'cuda' else 'cpu'}",
-    ]
+    def _games_file(self, in_round: int) -> Path:
+        return self.folder / "games" / f"{in_round:04}.npy"
 
 
 def _run_bsq_az(*arguments: str) -> str:
@@ -191,14 +218,6 @@ def _run_bsq_az(*arguments: str) -> str:
         text=True,
         env=environment,
     ).stdout
-
-
-def _net_file(folder: Path, after_round: int) -> Path:
-    return folder / "nets" / f"{after_round:04}.onnx"
-
-
-def _games_file(folder: Path, in_round: int) -> Path:
-    return folder / "games" / f"{in_round:04}.npy"
 
 
 def _report(entry: dict[str, Any]) -> None:

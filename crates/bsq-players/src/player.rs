@@ -1,5 +1,3 @@
-use std::error::Error;
-use std::fmt;
 use std::time::Duration;
 
 use bsq_core::{Move, Rules};
@@ -46,25 +44,16 @@ pub struct SearchReport {
 }
 
 /// Why a player did not choose a move.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PlayerError {
     /// The player gave up the game, for example a human who typed `resign`.
+    #[error("the player resigned")]
     Resigned,
     /// The player could not go on: a subprocess that crashed or broke the
     /// protocol, a closed input, and so on. Holds a short reason for logs.
+    #[error("the player failed: {0}")]
     Failed(String),
 }
-
-impl fmt::Display for PlayerError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Resigned => f.write_str("the player resigned"),
-            Self::Failed(reason) => write!(f, "the player failed: {reason}"),
-        }
-    }
-}
-
-impl Error for PlayerError {}
 
 /// Something that chooses moves: a simple heuristic, a search engine, or a
 /// wrapper around a human or a subprocess.

@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use bsq_core::{Move, Outcome, Rules, Side, Square};
 use bsq_players::{Game, Player, PlayerError, SearchLimits};
-use bsq_referee::{GameRecord, Termination, play_game, player_from_spec, run_series};
+use bsq_referee::{
+    GameRecord, LogParseError, Termination, play_game, player_from_spec, run_series,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -246,6 +248,12 @@ fn malformed_log_lines_are_rejected() {
     }
 }
 
+#[test]
+fn a_log_line_of_another_version_is_rejected_for_its_version() {
+    let error = GameRecord::from_json_line(r#"{"v":2,"termination":"timeout"}"#).unwrap_err();
+    assert!(matches!(error, LogParseError::Version(2)), "{error}");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_engine_that_exits_at_once_cannot_be_started() {
@@ -264,13 +272,13 @@ fn an_engine_that_exits_at_once_cannot_be_started() {
 #[cfg(unix)]
 #[test]
 fn an_engine_that_dies_mid_match_forfeits_without_hanging() {
-    // `split_whitespace` cannot quote, so the engine is a script file that
-    // completes the handshake and then exits.
-    let dir = std::env::temp_dir().join(format!("bsq-referee-test-{}", std::process::id()));
+    // A script that completes the handshake and then exits. Its path has a space, to
+    // check that quotes keep it together.
+    let dir = std::env::temp_dir().join(format!("bsq-referee test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("dying-engine.sh");
     std::fs::write(&script, "#!/bin/sh\nread line\necho 'protocol 1'\n").unwrap();
-    let mut dying = player(&format!("cmd:/bin/sh {}", script.display()), 0);
+    let mut dying = player(&format!("cmd:/bin/sh '{}'", script.display()), 0);
     let mut greedy = player("greedy", 0);
     let limits = SearchLimits::default();
     let record = play_game(

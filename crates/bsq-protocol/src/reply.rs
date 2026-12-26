@@ -128,8 +128,9 @@ impl Reply {
             "ok" => Self::Ok,
             "error" => {
                 let kind = expect(&mut tokens, "error kind")?;
-                let kind = ErrorKind::from_word(kind)
-                    .ok_or_else(|| ParseError::syntax(format!("unknown error kind {kind:?}")))?;
+                let kind = kind
+                    .parse()
+                    .map_err(|_| ParseError::syntax(format!("unknown error kind {kind:?}")))?;
                 let detail = tokens.collect::<Vec<_>>().join(" ");
                 return Ok(Self::Error {
                     kind,
@@ -170,7 +171,7 @@ impl fmt::Display for Reply {
             Self::Ok => f.write_str("ok"),
             Self::Error { kind, detail } => {
                 debug_assert!(detail.as_deref().is_none_or(|d| !d.contains(['\n', '\r'])));
-                write!(f, "error {}", kind.as_str())?;
+                write!(f, "error {kind}")?;
                 match detail {
                     Some(detail) => write!(f, " {detail}"),
                     None => Ok(()),

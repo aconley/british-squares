@@ -175,16 +175,8 @@ impl<H: Heuristic> Searcher<H> {
         }
         self.nodes += 1;
 
-        // The sooner a good move comes, the more of the others can be skipped.
-        // What was best in an earlier search probably still is. After that, start
-        // with what looks worst for the opponent.
-        let mut children = children(position, &self.heuristic);
         let best_before = known.map(|entry| entry.best);
-        children.sort_by_key(|child| {
-            let was_best = Some(child.square) == best_before;
-            (!was_best, child.estimate.centipoints)
-        });
-
+        let children = promising_first(children(position, &self.heuristic), best_before);
         let mut best = children[0].square;
         let mut value = Evaluation {
             centipoints: LOWEST,
@@ -255,8 +247,7 @@ fn children(position: &Position, heuristic: &impl Heuristic) -> Vec<Child> {
     let placements = position.legal_placements().iter();
     placements
         .map(|square| {
-            let mut after = *position;
-            after.play_unchecked(Move::Place(square));
+            let after = position.after(Move::Place(square));
             Child {
                 square,
                 position: after,
@@ -264,6 +255,18 @@ fn children(position: &Position, heuristic: &impl Heuristic) -> Vec<Child> {
             }
         })
         .collect()
+}
+
+/// Puts `children` in the order in which to search them: the sooner a good move comes,
+/// the more of the others can be skipped.
+fn promising_first(mut children: Vec<Child>, best_before: Option<Square>) -> Vec<Child> {
+    // What was best in an earlier search probably still is. After that, start with
+    // what looks worst for the opponent.
+    children.sort_by_key(|child| {
+        let was_best = Some(child.square) == best_before;
+        (!was_best, child.estimate.centipoints)
+    });
+    children
 }
 
 /// Turns the value for the side to move into a score for the first player.
@@ -358,8 +361,7 @@ mod tests {
             moves.push(Move::Pass);
         }
         let values = moves.into_iter().map(|mv| {
-            let mut after = *position;
-            after.play_unchecked(mv);
+            let after = position.after(mv);
             -minimax(&after, depth - 1, heuristic)
         });
         let best = values.reduce(|a, b| Evaluation {
@@ -416,8 +418,7 @@ mod tests {
         assert!(searcher.search(&position, 6).score.exact);
         let placements = searcher.best_placements(&position, 6);
         for square in placements.iter() {
-            let mut after = position;
-            after.play_unchecked(Move::Place(square));
+            let after = position.after(Move::Place(square));
             assert_eq!(
                 DONUTS.margin_before_komi(&after),
                 DONUTS.margin_before_komi(&position),
@@ -461,7 +462,7 @@ mod tests {
         fn exact_scores_agree_with_the_solution(seed in any::<u64>(), plies in 4..25usize, depth in 1..6u32) {
             let position = random_position(Rules::BRITISH_DONUTS, seed, plies);
             let score = search(&position, depth, MadeUp { seed }).score;
-            let margin = DONUTS.margin_before_komi(&position).unwrap();
+            let margin = DONUTS.margin_before_komi(&position);
             if score.exact {
                 prop_assert_eq!(score.points, f32::from(margin - position.rules().komi));
             }
@@ -477,9 +478,9 @@ mod tests {
                 let mut after = position;
                 prop_assert_eq!(after.play(best_move.unwrap()), Ok(()));
                 if score.exact {
-                    let margin = DONUTS.margin_before_komi(&position).unwrap();
+                    let margin = DONUTS.margin_before_komi(&position);
                     prop_assert_eq!(score.points, f32::from(margin - position.rules().komi));
-                    prop_assert_eq!(DONUTS.margin_before_komi(&after), Some(margin));
+                    prop_assert_eq!(DONUTS.margin_before_komi(&after), margin);
                 }
                 let square = position.legal_placements().iter().choose(&mut rng);
                 position.play_unchecked(square.map_or(Move::Pass, Move::Place));
@@ -503,8 +504,7 @@ mod tests {
             let position = random_position(Rules::BRITISH_DONUTS, seed, plies);
             let margin = DONUTS.margin_before_komi(&position);
             let keep_margin = position.legal_placements().iter().filter(|&square| {
-                let mut after = position;
-                after.play_unchecked(Move::Place(square));
+                let after = position.after(Move::Place(square));
                 DONUTS.margin_before_komi(&after) == margin
             });
             let expected = Bitboard::from_squares(keep_margin);
@@ -522,8 +522,7 @@ mod tests {
             let mut searcher = Searcher::new(position.rules(), SquareControl);
             prop_assume!(searcher.search(&position, depth).score.exact);
             for square in searcher.best_placements(&position, depth).iter() {
-                let mut after = position;
-                after.play_unchecked(Move::Place(square));
+                let after = position.after(Move::Place(square));
                 prop_assert_eq!(
                     DONUTS.margin_before_komi(&after),
                     DONUTS.margin_before_komi(&position),
@@ -542,8 +541,7 @@ mod tests {
             let result = search(&position, depth, MadeUp { seed });
             prop_assume!(!result.score.exact);
             let looks_best = |square: &Square| {
-                let mut after = position;
-                after.play_unchecked(Move::Place(*square));
+                let after = position.after(Move::Place(*square));
                 let value = -minimax(&after, depth - 1, &MadeUp { seed });
                 value.centipoints == centipoints(result.score, position.to_move())
             };

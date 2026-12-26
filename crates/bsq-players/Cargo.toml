@@ -11,6 +11,7 @@ publish.workspace = true
 bsq-core = { path = "../bsq-core" }
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
 rand = "0.10"
+thiserror = "2"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -7,9 +7,7 @@ use bsq_players::{Game, PlayerError, Score, SearchLimits};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::engine::{Answer, EngineOption, EngineThread};
-use crate::message::{
-    Analysis, AsString, BySide, Evaluation, GameSetup, GameState, PlayerChoice, Status,
-};
+use crate::message::{Analysis, BySide, Evaluation, GameSetup, GameState, PlayerChoice, Status};
 
 /// The server's settings, the same for every game.
 pub struct Settings {
@@ -21,6 +19,19 @@ pub struct Settings {
     /// human's, so that a person can follow the game: when two engines play
     /// each other, or when the human can only pass.
     pub pace: Duration,
+}
+
+impl Settings {
+    /// The engine that `choice` names, or `None` for a human.
+    fn engine_for(&self, choice: &PlayerChoice) -> Result<Option<&EngineOption>, String> {
+        let PlayerChoice::Engine(name) = choice else {
+            return Ok(None);
+        };
+        let engine = self.engines.iter().find(|engine| engine.name == *name);
+        engine
+            .map(Some)
+            .ok_or_else(|| format!("there is no engine named {name:?}"))
+    }
 }
 
 /// A game in progress and the players in it.
@@ -59,32 +70,24 @@ impl Session {
     /// that is not in `settings`.
     pub fn new(setup: GameSetup, settings: &Settings) -> Result<Self, String> {
         let rules = Rules {
-            topology: setup.topology.0,
+            topology: setup.topology,
             komi: setup.komi,
         };
-        let find = |choice| match choice {
-            PlayerChoice::Human => Ok(None),
-            PlayerChoice::Engine(name) => settings
-                .engines
-                .iter()
-                .find(|engine| engine.name == name)
-                .map(Some)
-                .ok_or_else(|| format!("there is no engine named {name:?}")),
-        };
         // Look up both before starting either.
-        let chosen = [find(setup.first)?, find(setup.second)?];
+        let chosen = [
+            settings.engine_for(&setup.first)?,
+            settings.engine_for(&setup.second)?,
+        ];
         let (answers_sender, answers) = mpsc::unbounded_channel();
         let seats = chosen.map(|engine| match engine {
             None => Seat::Human,
-            Some(engine) => Seat::Engine {
-                name: engine.name.clone(),
-                thread: EngineThread::start(
-                    engine.clone(),
-                    rules,
-                    settings.limits,
-                    answers_sender.clone(),
-                ),
-            },
+            Some(engine) => {
+                let sender = answers_sender.clone();
+                Seat::Engine {
+                    name: engine.name.clone(),
+                    thread: EngineThread::start(engine.clone(), rules, settings.limits, sender),
+                }
+            }
         });
         let mut session = Self {
             game: Game::new(rules),
@@ -164,24 +167,24 @@ impl Session {
             Status::HumanTurn => position.legal_placements(),
             _ => Bitboard::EMPTY,
         };
-        let squares = |board: Bitboard| board.iter().map(AsString).collect();
+        let squares = |board: Bitboard| board.iter().collect();
         let open_to_first = position.open_squares(Side::First);
         let open_to_second = position.open_squares(Side::Second);
         let rules = self.game.rules();
         GameState {
-            topology: AsString(rules.topology),
+            topology: rules.topology,
             komi: rules.komi,
             players: BySide {
                 first: self.seat(Side::First).choice(),
                 second: self.seat(Side::Second).choice(),
             },
-            moves: self.game.moves().iter().copied().map(AsString).collect(),
+            moves: self.game.moves().to_vec(),
             pieces: BySide {
                 first: squares(position.pieces(Side::First)),
                 second: squares(position.pieces(Side::Second)),
             },
             margin: position.margin(),
-            to_move: position.to_move().into(),
+            to_move: position.to_move(),
             legal: squares(legal),
             control: BySide {
                 first: squares(open_to_first - open_to_second),
@@ -244,7 +247,7 @@ impl Session {
     fn status(&self) -> Status {
         if let Some(outcome) = self.game.outcome() {
             let winner = match outcome {
-                Outcome::Win(side) => Some(side.into()),
+                Outcome::Win(side) => Some(side),
                 Outcome::Draw => None,
             };
             return Status::Finished { winner };

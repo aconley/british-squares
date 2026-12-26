@@ -1,10 +1,9 @@
 //! Error kinds and the error from parsing a line.
 
-use std::error::Error;
-use std::fmt;
-
-/// The kind of failure named by an `error` reply.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// The kind of failure named by an `error` reply. Prints as, and parses from, the word
+/// used in the protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::Display, strum::EnumString)]
+#[strum(serialize_all = "kebab-case")]
 pub enum ErrorKind {
     /// The move is not legal in the current position (`illegal`).
     Illegal,
@@ -23,37 +22,11 @@ pub enum ErrorKind {
     Failed,
 }
 
-impl ErrorKind {
-    /// The word used in the protocol.
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Illegal => "illegal",
-            Self::UnknownCommand => "unknown-command",
-            Self::Syntax => "syntax",
-            Self::Version => "version",
-            Self::GameOver => "game-over",
-            Self::Failed => "failed",
-        }
-    }
-
-    pub(crate) fn from_word(word: &str) -> Option<Self> {
-        [
-            Self::Illegal,
-            Self::UnknownCommand,
-            Self::Syntax,
-            Self::Version,
-            Self::GameOver,
-            Self::Failed,
-        ]
-        .into_iter()
-        .find(|kind| kind.as_str() == word)
-    }
-}
-
 /// The error from parsing a line that is not a valid command or reply.
 ///
 /// An engine answers a bad command line with [`ParseError::to_reply`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{kind}: {detail}")]
 pub struct ParseError {
     kind: ErrorKind,
     detail: String,
@@ -89,11 +62,3 @@ impl ParseError {
         }
     }
 }
-
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.kind.as_str(), self.detail)
-    }
-}
-
-impl Error for ParseError {}

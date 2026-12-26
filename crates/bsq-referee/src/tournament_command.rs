@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use bsq_referee::{Standing, player_from_spec, run_tournament};
 use clap::Args;
 
-use crate::cli::{GameLog, SeriesOptions, describe_spec};
+use crate::cli::{GameLog, SeriesOptions, describe_spec, print_table};
 
 /// The options of `tournament`.
 #[derive(Args)]
@@ -62,22 +62,26 @@ pub fn run(args: TournamentArgs) -> Result<ExitCode, String> {
 }
 
 fn print_standings(standings: &[Standing]) {
-    let names = standings.iter().map(|s| s.tally.name.len());
-    let width = names.max().unwrap_or(0).max("player".len());
-    println!(
-        "{:<width$}  {:>5}  {:>5}  {:>5}  {:>6}  {:>8}  {:>16}",
-        "player", "Elo", "wins", "draws", "losses", "mistakes", "points lost/move"
+    print_table(
+        [
+            "player",
+            "Elo",
+            "wins",
+            "draws",
+            "losses",
+            "mistakes",
+            "points lost/move",
+        ],
+        standings.iter().map(|Standing { tally, elo, grade }| {
+            [
+                tally.name.clone(),
+                format!("{elo:+.0}"),
+                tally.wins.to_string(),
+                tally.draws.to_string(),
+                tally.losses.to_string(),
+                format!("{:.1}%", 100.0 * grade.mistake_rate()),
+                format!("{:.3}", grade.points_lost_per_placement()),
+            ]
+        }),
     );
-    for Standing { tally, elo, grade } in standings {
-        println!(
-            "{:<width$}  {:>+5.0}  {:>5}  {:>5}  {:>6}  {:>7.1}%  {:>16.3}",
-            tally.name,
-            elo,
-            tally.wins,
-            tally.draws,
-            tally.losses,
-            100.0 * grade.mistake_rate(),
-            grade.points_lost_per_placement()
-        );
-    }
 }

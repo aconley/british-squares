@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 bsq-core = { path = "../bsq-core" }
+strum = { version = "0.28.0", features = ["derive"] }
+thiserror = "2"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

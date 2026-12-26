@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bsq_core::{Side, display_board};
 use bsq_players::{Game, SearchLimits};
-use bsq_referee::{Termination, play_game, player_from_spec};
+use bsq_referee::{GameRecord, Termination, play_game, player_from_spec};
 use clap::{Args, ValueEnum};
 
 use crate::cli::{DEFAULT_TIMEOUT_SECS, GameOptions, describe_spec};
@@ -96,8 +96,17 @@ pub fn run(args: PlayArgs) -> Result<ExitCode, String> {
             (record, Side::Second)
         }
     };
+    print_final_board(&record)?;
+    println!("{}", describe_end(&record, human_side));
+    if let Some(file) = &mut log {
+        writeln!(file, "{}", record.to_json_line(false))
+            .map_err(|e| format!("cannot write the log: {e}"))?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
 
-    let game = Game::from_moves(rules, record.moves.iter().copied())
+fn print_final_board(record: &GameRecord) -> Result<(), String> {
+    let game = Game::from_moves(record.rules, record.moves.iter().copied())
         .map_err(|e| format!("the record is inconsistent: {e}"))?;
     let (first, second) = (
         game.position().pieces(Side::First),
@@ -105,37 +114,37 @@ pub fn run(args: PlayArgs) -> Result<ExitCode, String> {
     );
     println!("\n{}", display_board(first, second));
     println!("X ({}) vs O ({})", record.first, record.second);
+    Ok(())
+}
+
+/// Says how the game ended, to the human who played `human_side`.
+fn describe_end(record: &GameRecord, human_side: Side) -> String {
     match (record.termination, record.winner) {
-        (Termination::Normal, Some(winner)) => println!(
+        (Termination::Normal, Some(winner)) => format!(
             "Game over: {} wins by {} (margin {:+} for X).",
             side_name(winner),
             record.margin.unwrap_or(0).abs(),
             record.margin.unwrap_or(0)
         ),
-        (Termination::Normal, None) => println!("Game over: a draw."),
+        (Termination::Normal, None) => "Game over: a draw.".to_owned(),
         (Termination::Resigned, Some(winner)) if winner == human_side => {
-            println!("Your opponent resigned. You win.")
+            "Your opponent resigned. You win.".to_owned()
         }
-        (Termination::Resigned, _) => println!("You resigned."),
+        (Termination::Resigned, _) => "You resigned.".to_owned(),
         // Only the human's own failure, so that the opponent wins, can be
         // the end of the human's input.
         (Termination::PlayerFailure, Some(winner))
             if winner != human_side && record.reason.as_deref() == Some(INPUT_ENDED) =>
         {
-            println!("Input ended; game abandoned.")
+            "Input ended; game abandoned.".to_owned()
         }
-        (_, winner) => println!(
+        (_, winner) => format!(
             "Game ended early ({}): {}. {} wins.",
             record.termination,
             record.reason.as_deref().unwrap_or("no reason given"),
             winner.map_or("Nobody", side_name)
         ),
     }
-    if let Some(file) = log.as_mut() {
-        writeln!(file, "{}", record.to_json_line(false))
-            .map_err(|e| format!("cannot write the log: {e}"))?;
-    }
-    Ok(ExitCode::SUCCESS)
 }
 
 fn side_name(side: Side) -> &'static str {

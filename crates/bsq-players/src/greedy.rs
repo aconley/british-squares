@@ -43,8 +43,7 @@ impl Player for GreedyPlayer {
         let mut best = Bitboard::EMPTY;
         let mut fewest = usize::MAX;
         for square in position.legal_placements().iter() {
-            let mut after = *position;
-            after.play_unchecked(Move::Place(square));
+            let after = position.after(Move::Place(square));
             let replies = after.legal_placements().count();
             if replies < fewest {
                 fewest = replies;

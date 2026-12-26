@@ -16,22 +16,13 @@ struct Report<'a> {
     position: &'a Position,
 }
 
-impl Report<'_> {
-    /// The margin before komi, which every position in a solved game has.
-    fn margin(&self, position: &Position) -> i8 {
-        self.solution
-            .margin_before_komi(position)
-            .expect("a position reached by legal moves is in the solution")
-    }
-}
-
 impl fmt::Display for Report<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let position = self.position;
         let (first, second) = (position.pieces(Side::First), position.pieces(Side::Second));
         writeln!(f, "{}\n", display_board(first, second))?;
 
-        let margin = self.margin(position);
+        let margin = self.solution.margin_before_komi(position);
         if position.is_over() {
             return write!(f, "The game is over: X minus O is {margin:+} before komi.");
         }
@@ -54,9 +45,8 @@ impl fmt::Display for Report<'_> {
             for col in 0..Square::SIDE {
                 let square = Square::from_col_row(col, row).expect("col and row are on the board");
                 if placements.contains(square) {
-                    let mut next = *position;
-                    next.play_unchecked(Move::Place(square));
-                    write!(f, " {:>+3}", self.margin(&next))?;
+                    let after = position.after(Move::Place(square));
+                    write!(f, " {:>+3}", self.solution.margin_before_komi(&after))?;
                 } else {
                     write!(f, "   .")?;
                 }

@@ -37,11 +37,7 @@ pub(crate) fn fold_game_tree<Value: Copy + Default>(
     if let Some(value) = values.get(key) {
         return value;
     }
-    let mut after = |mv| {
-        let mut next = *position;
-        next.play_unchecked(mv);
-        fold_game_tree(&next, values, finished, combine)
-    };
+    let mut after = |mv| fold_game_tree(&position.after(mv), values, finished, combine);
     let side = position.to_move();
     let value = position
         .legal_placements()

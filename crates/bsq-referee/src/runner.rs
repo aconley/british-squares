@@ -1,11 +1,14 @@
-use std::fmt;
 use std::time::Instant;
 
 use bsq_core::{Move, Outcome, Rules, Side};
 use bsq_players::{Game, Player, PlayerError, SearchLimits};
+use serde::{Deserialize, Serialize};
 
-/// Why a game ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why a game ended. Prints as `normal`, `resigned`, `illegal-move` or
+/// `player-failure`, as in the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, Serialize, Deserialize)]
+#[strum(serialize_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
 pub enum Termination {
     /// Neither side could place a piece.
     Normal,
@@ -16,19 +19,6 @@ pub enum Termination {
     /// A side's player failed (crashed, timed out, sent garbage, or chose no
     /// move while the game was going on) and lost.
     PlayerFailure,
-}
-
-impl fmt::Display for Termination {
-    /// Writes `normal`, `resigned`, `illegal-move` or `player-failure`, as in
-    /// the log.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Normal => "normal",
-            Self::Resigned => "resigned",
-            Self::IllegalMove => "illegal-move",
-            Self::PlayerFailure => "player-failure",
-        })
-    }
 }
 
 /// Everything known about one finished game.
@@ -70,82 +60,98 @@ pub fn play_game<'a>(
     rules: Rules,
     limits: &SearchLimits,
 ) -> GameRecord {
-    let mut record = GameRecord {
-        first: first.name().to_owned(),
-        second: second.name().to_owned(),
+    let names = [first.name().to_owned(), second.name().to_owned()];
+    let mut game = Game::new(rules);
+    let mut move_micros = Vec::new();
+    let result = play_to_the_end([first, second], &mut game, limits, &mut move_micros);
+
+    let [first, second] = names;
+    let record = GameRecord {
+        first,
+        second,
         rules,
         limits: *limits,
-        moves: Vec::new(),
-        move_micros: Vec::new(),
+        moves: game.moves().to_vec(),
+        move_micros,
         winner: None,
         margin: None,
         termination: Termination::Normal,
         reason: None,
     };
-    let mut game = Game::new(rules);
-    let mut forfeit = None;
-    for (side, player) in [(Side::First, &mut *first), (Side::Second, &mut *second)] {
-        if let Err(error) = player.new_game(rules) {
-            forfeit = Some((side, forfeit_for(error, 0)));
-            break;
-        }
-    }
-    while forfeit.is_none() && !game.is_over() {
-        let side = game.position().to_move();
-        let player = match side {
-            Side::First => &mut *first,
-            Side::Second => &mut *second,
-        };
-        let start = Instant::now();
-        let chosen = player.choose_move(&game, limits);
-        let micros = start.elapsed().as_micros() as u64;
-        let move_number = game.moves().len() + 1;
-        match chosen {
-            Err(error) => forfeit = Some((side, forfeit_for(error, move_number))),
-            Ok(None) => {
-                let reason =
-                    format!("chose no move at move {move_number}, but the game is not over");
-                forfeit = Some((side, (Termination::PlayerFailure, reason)));
-            }
-            Ok(Some(mv)) => match game.play(mv) {
-                Ok(()) => record.move_micros.push(micros),
-                Err(_) => {
-                    let reason = format!("illegal move {mv} at move {move_number}");
-                    forfeit = Some((side, (Termination::IllegalMove, reason)));
-                }
-            },
-        }
-    }
-    record.moves = game.moves().to_vec();
-    match forfeit {
-        Some((loser, (termination, reason))) => {
-            record.winner = Some(loser.other());
-            record.termination = termination;
-            record.reason = Some(reason);
-        }
-        None => {
-            record.margin = Some(game.position().margin());
-            record.winner = match game.outcome() {
+    match result {
+        Ok(()) => GameRecord {
+            winner: match game.outcome() {
                 Some(Outcome::Win(side)) => Some(side),
                 _ => None,
-            };
-        }
+            },
+            margin: Some(game.position().margin()),
+            ..record
+        },
+        Err(forfeit) => GameRecord {
+            winner: Some(forfeit.loser.other()),
+            termination: forfeit.termination,
+            reason: Some(forfeit.reason),
+            ..record
+        },
     }
-    record
 }
 
-/// How a game ends when a player returns a [`PlayerError`] instead of a move;
-/// `move_number` counts from 1, and 0 means before the first move.
-fn forfeit_for(error: PlayerError, move_number: usize) -> (Termination, String) {
-    match error {
-        PlayerError::Resigned if move_number == 0 => {
-            (Termination::Resigned, "resigned before the game".to_owned())
+/// Plays `game`, which has just begun, until it is over or a side forfeits it. Adds the
+/// time that each legal move took to `move_micros`.
+fn play_to_the_end(
+    players: [&mut dyn Player; 2],
+    game: &mut Game,
+    limits: &SearchLimits,
+    move_micros: &mut Vec<u64>,
+) -> Result<(), Forfeit> {
+    for side in [Side::First, Side::Second] {
+        players[side as usize]
+            .new_game(game.rules())
+            .map_err(|error| Forfeit::by_error(side, error, "before the game"))?;
+    }
+    while !game.is_over() {
+        let side = game.position().to_move();
+        let when = format!("at move {}", game.moves().len() + 1);
+        let start = Instant::now();
+        let choice = players[side as usize].choose_move(game, limits);
+        let time = start.elapsed();
+        let mv = choice
+            .map_err(|error| Forfeit::by_error(side, error, &when))?
+            .ok_or_else(|| Forfeit {
+                loser: side,
+                termination: Termination::PlayerFailure,
+                reason: format!("chose no move {when}, but the game is not over"),
+            })?;
+        game.play(mv).map_err(|_| Forfeit {
+            loser: side,
+            termination: Termination::IllegalMove,
+            reason: format!("illegal move {mv} {when}"),
+        })?;
+        move_micros.push(time.as_micros() as u64);
+    }
+    Ok(())
+}
+
+/// The end of a game that a side lost without playing it to the end.
+struct Forfeit {
+    loser: Side,
+    termination: Termination,
+    reason: String,
+}
+
+impl Forfeit {
+    /// The forfeit of a side whose player returned `error`. `when` says at what point, for
+    /// the reason.
+    fn by_error(loser: Side, error: PlayerError, when: &str) -> Self {
+        let (termination, reason) = match error {
+            PlayerError::Resigned => (Termination::Resigned, format!("resigned {when}")),
+            PlayerError::Failed(reason) => (Termination::PlayerFailure, reason),
+        };
+        Self {
+            loser,
+            termination,
+            reason,
         }
-        PlayerError::Resigned => (
-            Termination::Resigned,
-            format!("resigned at move {move_number}"),
-        ),
-        PlayerError::Failed(reason) => (Termination::PlayerFailure, reason),
     }
 }
 
@@ -211,13 +217,10 @@ pub fn run_series<'a>(
         on_game(&record, a_side);
         match record.winner {
             None => tallies.iter_mut().for_each(|t| t.draws += 1),
-            Some(side) if side == a_side => {
-                tallies[0].wins += 1;
-                tallies[1].losses += 1;
-            }
-            Some(_) => {
-                tallies[1].wins += 1;
-                tallies[0].losses += 1;
+            Some(side) => {
+                let winner = usize::from(side != a_side);
+                tallies[winner].wins += 1;
+                tallies[1 - winner].losses += 1;
             }
         }
     }

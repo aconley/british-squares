@@ -81,11 +81,8 @@
 //! An engine's move can arrive at any time, also between a message and its
 //! reply. The latest `state` is always the current one.
 
-use std::fmt;
-use std::str::FromStr;
-
 use bsq_core::{Move, Side, Square, Topology};
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde::{Deserialize, Serialize};
 
 /// A message from the browser. See the [module documentation](self).
 #[derive(Debug, Deserialize)]
@@ -96,7 +93,7 @@ pub enum ClientMessage {
     /// Place a piece for the human to move.
     Play {
         /// Where to place it.
-        square: AsString<Square>,
+        square: Square,
     },
     /// Go back to the last time a human chose a square.
     ///
@@ -114,7 +111,7 @@ pub enum ClientMessage {
 #[serde(deny_unknown_fields)]
 pub struct GameSetup {
     /// The variant.
-    pub topology: AsString<Topology>,
+    pub topology: Topology,
     /// Points given to the second player.
     pub komi: i8,
     /// Who moves first.
@@ -157,7 +154,7 @@ pub enum ServerMessage {
 #[derive(Debug, Serialize)]
 pub struct Variant {
     /// What tells the variants apart.
-    pub topology: AsString<Topology>,
+    pub topology: Topology,
     /// The komi to suggest.
     pub default_komi: i8,
 }
@@ -166,23 +163,23 @@ pub struct Variant {
 #[derive(Debug, Serialize)]
 pub struct GameState {
     /// The variant.
-    pub topology: AsString<Topology>,
+    pub topology: Topology,
     /// Points given to the second player.
     pub komi: i8,
     /// Who plays each side.
     pub players: BySide<PlayerChoice>,
     /// The moves so far, oldest first, passes included.
-    pub moves: Vec<AsString<Move>>,
+    pub moves: Vec<Move>,
     /// Each side's pieces.
-    pub pieces: BySide<Vec<AsString<Square>>>,
+    pub pieces: BySide<Vec<Square>>,
     /// First minus second minus komi, counting the pieces now on the board.
     pub margin: i16,
     /// Whose turn it is.
-    pub to_move: SideName,
+    pub to_move: Side,
     /// Where a human may place a piece now.
-    pub legal: Vec<AsString<Square>>,
+    pub legal: Vec<Square>,
     /// The empty squares where only that side can still place.
-    pub control: BySide<Vec<AsString<Square>>>,
+    pub control: BySide<Vec<Square>>,
     /// Whether `undo` would succeed.
     pub can_undo: bool,
     /// How the engine that just moved expects the game to end.
@@ -222,7 +219,7 @@ pub enum Analysis {
 #[derive(Debug, Serialize)]
 pub struct MoveValue {
     /// Where the piece is placed.
-    pub square: AsString<Square>,
+    pub square: Square,
     /// The final margin if both sides play perfectly after it: first minus second
     /// minus komi.
     pub margin: i16,
@@ -248,7 +245,7 @@ pub enum Status {
     /// Neither side can place a piece.
     Finished {
         /// The winning side, or `None` for a draw.
-        winner: Option<SideName>,
+        winner: Option<Side>,
     },
     /// The engine to move gave up.
     EngineResigned,
@@ -257,40 +254,4 @@ pub enum Status {
         /// What happened.
         reason: String,
     },
-}
-
-/// A [`Side`] written as `first` or `second`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SideName {
-    /// The player who moves first.
-    First,
-    /// The player who moves second.
-    Second,
-}
-
-impl From<Side> for SideName {
-    fn from(side: Side) -> Self {
-        match side {
-            Side::First => Self::First,
-            Side::Second => Self::Second,
-        }
-    }
-}
-
-/// A value whose JSON form is the string that it prints as and parses from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AsString<T>(pub T);
-
-impl<T: fmt::Display> Serialize for AsString<T> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&self.0)
-    }
-}
-
-impl<'de, T: FromStr<Err: fmt::Display>> Deserialize<'de> for AsString<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        text.parse().map(Self).map_err(de::Error::custom)
-    }
 }

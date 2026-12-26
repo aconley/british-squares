@@ -1,14 +1,19 @@
 //! A single square of the board and its `a1`..`e5` notation.
 
-use std::error::Error;
 use std::fmt::{self, Write};
 use std::str::FromStr;
+
+use serde_with::{DeserializeFromStr, SerializeDisplay};
 
 /// One of the 25 squares.
 ///
 /// Columns are lettered `a` to `e` and rows numbered `1` to `5`. Squares are
 /// indexed row by row from `a1`: `a1` is 0, `e1` is 4, `a2` is 5, `e5` is 24.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// In JSON and other data, a square is its name, such as `"c2"`.
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, SerializeDisplay, DeserializeFromStr,
+)]
 pub struct Square(u8);
 
 impl Square {
@@ -81,18 +86,11 @@ impl fmt::Debug for Square {
 }
 
 /// The error from parsing a string that does not name a square.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid square {input:?}: expected a1 to e5")]
 pub struct ParseSquareError {
     input: String,
 }
-
-impl fmt::Display for ParseSquareError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid square {:?}: expected a1 to e5", self.input)
-    }
-}
-
-impl Error for ParseSquareError {}
 
 impl FromStr for Square {
     type Err = ParseSquareError;

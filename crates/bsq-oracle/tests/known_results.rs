@@ -29,7 +29,7 @@ static SQUARES: LazyLock<Solution> = LazyLock::new(|| Solution::compute(Topology
 #[ignore = "visits 8.7 million positions; run with `cargo test --release -p bsq-oracle -- --include-ignored`"]
 fn the_first_player_wins_squares_by_two() {
     let start = Position::new(Rules::BRITISH_SQUARES);
-    assert_eq!(SQUARES.margin_before_komi(&start), Some(2));
+    assert_eq!(SQUARES.margin_before_komi(&start), 2);
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn squares_opening_margins_match_the_published_solution() {
     for square in Square::all() {
         let mut position = Position::new(Rules::BRITISH_SQUARES);
         let margin = match position.play(Move::Place(square)) {
-            Ok(()) => SQUARES.margin_before_komi(&position),
+            Ok(()) => Some(SQUARES.margin_before_komi(&position)),
             Err(_) => None,
         };
         let row = Square::SIDE - 1 - square.row();
@@ -87,5 +87,5 @@ fn donuts_counts_have_not_changed() {
 fn the_first_player_wins_donuts_by_two() {
     let start = Position::new(Rules::BRITISH_DONUTS);
     let solution = Solution::compute(Topology::Torus);
-    assert_eq!(solution.margin_before_komi(&start), Some(2));
+    assert_eq!(solution.margin_before_komi(&start), 2);
 }

@@ -1,11 +1,14 @@
 //! The player that chooses its moves with a net and a tree search.
 
-use std::{num::NonZeroU32, time::Instant};
+use std::{num::NonZeroU32, slice, time::Instant};
 
 use bsq_core::{Move, Rules, Topology};
 use bsq_players::{Game, Player, PlayerError, SearchLimits};
 
-use crate::{Evaluator, EvaluatorError, NetInput, tree_search::Tree};
+use crate::{
+    Evaluator, EvaluatorError,
+    tree_search::{Tree, judge},
+};
 
 /// Plays with a tree search guided by an [`Evaluator`], normally a trained net, and
 /// without the exact solution.
@@ -50,7 +53,7 @@ impl<E: Evaluator> AlphaZeroPlayer<E> {
                 break;
             }
             if let Some(leaf) = tree.find_leaf() {
-                let judgments = self.evaluator.evaluate(&[NetInput::new(&leaf.position)])?;
+                let judgments = judge(slice::from_ref(&leaf), &mut self.evaluator)?;
                 tree.expand(leaf, &judgments[0]);
             }
         }
@@ -94,6 +97,7 @@ mod tests {
     use std::{cell::Cell, time::Duration};
 
     use super::*;
+    use crate::NetInput;
     use crate::{
         evaluator::{JudgeWith, uniform_judgment},
         search_tree,

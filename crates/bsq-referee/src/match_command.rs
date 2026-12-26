@@ -2,10 +2,10 @@
 
 use std::process::ExitCode;
 
-use bsq_referee::{Tally, player_from_spec, run_series};
+use bsq_referee::{player_from_spec, run_series};
 use clap::Args;
 
-use crate::cli::{GameLog, SeriesOptions, describe_spec};
+use crate::cli::{GameLog, SeriesOptions, describe_spec, print_table};
 
 /// The options of `match`.
 #[derive(Args)]
@@ -50,27 +50,18 @@ pub fn run(args: MatchArgs) -> Result<ExitCode, String> {
         &options.game.limits(),
         |record, _| log.add(record),
     );
-    print_summary(&tallies);
-    log.finish()
-}
-
-fn print_summary(tallies: &[Tally; 2]) {
-    let width = tallies
-        .iter()
-        .map(|t| t.name.len())
-        .max()
-        .unwrap_or(0)
-        .max(6);
-    println!(
-        "{:<width$}  {:>5}  {:>5}  {:>6}",
-        "player", "wins", "draws", "losses"
+    print_table(
+        ["player", "wins", "draws", "losses"],
+        tallies.map(|tally| {
+            [
+                tally.name,
+                tally.wins.to_string(),
+                tally.draws.to_string(),
+                tally.losses.to_string(),
+            ]
+        }),
     );
-    for t in tallies {
-        println!(
-            "{:<width$}  {:>5}  {:>5}  {:>6}",
-            t.name, t.wins, t.draws, t.losses
-        );
-    }
+    log.finish()
 }
 
 #[cfg(test)]

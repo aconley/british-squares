@@ -33,11 +33,12 @@
 use std::num::{NonZeroU32, NonZeroUsize};
 
 use bsq_core::{Move, Position, Rules, Square};
-use rand::{Rng, RngExt, seq::IndexedRandom};
+use rand::{Rng, seq::IndexedRandom};
 
 use crate::{
-    Evaluator, EvaluatorError, NetInput, TrainingRecord,
-    tree_search::{Leaf, Tree},
+    Evaluator, EvaluatorError, TrainingRecord,
+    tree_search::{Leaf, Tree, judge},
+    with_random_komi,
 };
 
 /// How many placements of a game are picked at random instead of playing the most
@@ -75,13 +76,9 @@ pub fn play_against_itself(
     loop {
         // Every game that is started is also finished. Stopping early instead would
         // leave out mostly long games.
-        while games.len() < settings.parallel_games.get() && games_to_start > 0 {
-            games.push(GameInProgress::new(
-                rules_with_random_komi(settings, rng),
-                settings,
-            ));
-            games_to_start -= 1;
-        }
+        let new_games = games_to_start.min(settings.parallel_games.get() - games.len());
+        games.extend((0..new_games).map(|_| GameInProgress::new(settings, rng)));
+        games_to_start -= new_games;
         if games.is_empty() {
             return Ok(records);
         }
@@ -100,12 +97,7 @@ pub fn play_against_itself(
         if leaves.is_empty() {
             continue;
         }
-
-        let inputs: Vec<_> = leaves
-            .iter()
-            .map(|leaf| NetInput::new(&leaf.position))
-            .collect();
-        let judgments = evaluator.evaluate(&inputs)?;
+        let judgments = judge(&leaves, evaluator)?;
         for ((game, leaf), judgment) in games.iter_mut().zip(leaves).zip(&judgments) {
             let judges_root = leaf.is_root();
             game.tree.expand(leaf, judgment);
@@ -113,14 +105,6 @@ pub fn play_against_itself(
                 game.tree.add_noise_to_root(rng);
             }
         }
-    }
-}
-
-fn rules_with_random_komi(settings: &SelfPlaySettings, rng: &mut impl Rng) -> Rules {
-    let spread = settings.komi_spread;
-    Rules {
-        komi: settings.rules.komi + rng.random_range(-spread..=spread),
-        ..settings.rules
     }
 }
 
@@ -137,7 +121,9 @@ struct GameInProgress {
 }
 
 impl GameInProgress {
-    fn new(rules: Rules, settings: &SelfPlaySettings) -> Self {
+    /// Starts a game with a random komi.
+    fn new(settings: &SelfPlaySettings, rng: &mut impl Rng) -> Self {
+        let rules = with_random_komi(settings.rules, settings.komi_spread, rng);
         let position = Position::new(rules);
         // The first simulation only judges the position itself.
         let simulations_per_move = settings.simulations.get().saturating_add(1);
@@ -206,6 +192,7 @@ mod tests {
     use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;
+    use crate::NetInput;
     use crate::{
         Judgment,
         evaluator::{JudgeWith, uniform_judgment},

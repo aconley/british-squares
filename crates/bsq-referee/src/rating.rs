@@ -61,26 +61,7 @@ pub(crate) fn elo_ratings(players: usize, results: &[PairResult]) -> Vec<f64> {
     }
     let mut ratings = vec![0.0; players];
     for _ in 0..MAX_STEPS {
-        let strengths: Vec<f64> = ratings
-            .iter()
-            .map(|rating: &f64| 10_f64.powf(rating / 400.0))
-            .collect();
-        // For each player, the sum over opponents of `games / (s + t)`.
-        let mut sums = vec![0.0; players];
-        for result in results {
-            let games = f64::from(result.games + 1);
-            let term = games / (strengths[result.a] + strengths[result.b]);
-            sums[result.a] += term;
-            sums[result.b] += term;
-        }
-        let mut next: Vec<f64> = scores
-            .iter()
-            .zip(&sums)
-            .map(|(score, sum)| 400.0 * (score / sum).log10())
-            .collect();
-        // Only differences between ratings matter, so the average is free.
-        let average = next.iter().sum::<f64>() / players as f64;
-        next.iter_mut().for_each(|rating| *rating -= average);
+        let next = next_ratings(&ratings, &scores, results);
         let change = ratings
             .iter()
             .zip(&next)
@@ -92,6 +73,32 @@ pub(crate) fn elo_ratings(players: usize, results: &[PairResult]) -> Vec<f64> {
         }
     }
     ratings
+}
+
+/// Takes one step from `ratings` towards those that explain `scores`, as the module
+/// documentation describes. Both count the extra draw of each pair.
+fn next_ratings(ratings: &[f64], scores: &[f64], results: &[PairResult]) -> Vec<f64> {
+    let strengths: Vec<f64> = ratings
+        .iter()
+        .map(|rating| 10_f64.powf(rating / 400.0))
+        .collect();
+    // For each player, the sum over opponents of `games / (s + t)`.
+    let mut sums = vec![0.0; ratings.len()];
+    for result in results {
+        let games = f64::from(result.games + 1);
+        let term = games / (strengths[result.a] + strengths[result.b]);
+        sums[result.a] += term;
+        sums[result.b] += term;
+    }
+    let mut next: Vec<f64> = scores
+        .iter()
+        .zip(&sums)
+        .map(|(score, sum)| 400.0 * (score / sum).log10())
+        .collect();
+    // Only differences between ratings matter, so the average is free.
+    let average = next.iter().sum::<f64>() / ratings.len() as f64;
+    next.iter_mut().for_each(|rating| *rating -= average);
+    next
 }
 
 #[cfg(test)]

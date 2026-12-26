@@ -7,10 +7,12 @@
 
 use std::num::NonZeroU32;
 
-use bsq_az::{Evaluator, EvaluatorError, NetInput, search_trees};
+use bsq_az::{
+    Evaluator, EvaluatorError, NetInput, random_placement, search_trees, with_random_komi,
+};
 use bsq_core::{Bitboard, Move, Position, Rules, Square};
 use bsq_oracle::Solution;
-use rand::{RngExt, SeedableRng, rngs::StdRng, seq::IteratorRandom};
+use rand::{SeedableRng, rngs::StdRng, seq::IteratorRandom};
 
 /// How far the komi of a position may be from the usual one, up or down. It is the same
 /// for every net, so that their grades can be compared.
@@ -38,10 +40,7 @@ pub fn graded_positions(rules: Rules, count: usize) -> Vec<SolvedPosition> {
     let solution = Solution::shared(rules.topology);
     let mut solved = Vec::with_capacity(count);
     while solved.len() < count {
-        let mut position = Position::new(Rules {
-            komi: rules.komi + rng.random_range(-KOMI_SPREAD..=KOMI_SPREAD),
-            ..rules
-        });
+        let mut position = Position::new(with_random_komi(rules, KOMI_SPREAD, &mut rng));
         let mut found = Vec::new();
         while !position.is_over() {
             let placements = position.legal_placements();
@@ -49,11 +48,7 @@ pub fn graded_positions(rules: Rules, count: usize) -> Vec<SolvedPosition> {
             if correct != placements {
                 found.push(SolvedPosition { position, correct });
             }
-            let mv = placements
-                .iter()
-                .choose(&mut rng)
-                .map_or(Move::Pass, Move::Place);
-            position.play_unchecked(mv);
+            position.play_unchecked(random_placement(placements, &mut rng));
         }
         // One from each game, so that they have little in common.
         solved.extend(found.into_iter().choose(&mut rng));
@@ -64,16 +59,10 @@ pub fn graded_positions(rules: Rules, count: usize) -> Vec<SolvedPosition> {
 /// The placements that keep the best result that the player to move can get.
 pub fn correct_placements(position: &Position, solution: &Solution) -> Bitboard {
     let result = |position: &Position| {
-        let margin = solution
-            .margin_before_komi(position)
-            .expect("the solution holds every position");
-        (margin - position.rules().komi).signum()
+        (solution.margin_before_komi(position) - position.rules().komi).signum()
     };
-    let keeps_result = |square: &Square| {
-        let mut after = *position;
-        after.play_unchecked(Move::Place(*square));
-        result(&after) == result(position)
-    };
+    let keeps_result =
+        |square: &Square| result(&position.after(Move::Place(*square))) == result(position);
     Bitboard::from_squares(position.legal_placements().iter().filter(keeps_result))
 }
 

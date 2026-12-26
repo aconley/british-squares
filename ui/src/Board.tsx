@@ -141,15 +141,7 @@ function formatLead(lead: number): string {
   return lead > 0 ? `+${lead}` : `−${-lead}`;
 }
 
-function BoardSquare({
-  cell,
-  piece,
-  controller,
-  value,
-  isLastMove,
-  isBlocked,
-  onPlay,
-}: {
+interface SquareProps {
   cell: Cell;
   piece: Side | null;
   /** Whose color to show, or null for neither. */
@@ -161,12 +153,15 @@ function BoardSquare({
   isBlocked: boolean;
   /** Places a piece here, or undefined if that is not possible now. */
   onPlay: (() => void) | undefined;
-}) {
-  const classes = ["square"];
-  if (cell.isCopy) classes.push("copy");
-  if (isLastMove) classes.push("last-move");
-  if (isBlocked && !piece) classes.push("blocked");
-  if (controller) classes.push(`only-${controller}`);
+}
+
+function BoardSquare(props: SquareProps) {
+  const { cell, piece, value, onPlay } = props;
+  const shared = {
+    className: squareClasses(props),
+    transform: `translate(${cell.col * CELL} ${(SIZE - 1 - cell.row) * CELL})`,
+    "aria-label": squareLabel(props),
+  };
   const contents = (
     <>
       <rect x={2} y={2} width={CELL - 4} height={CELL - 4} rx={8} />
@@ -181,21 +176,12 @@ function BoardSquare({
       )}
     </>
   );
-  const controlLabel = controller ? `, only ${sideName(controller)} can play` : "";
-  const valueLabel = value
-    ? `, worth ${formatLead(value.lead)}${value.isBest ? ", best" : ""}`
-    : "";
-  const transform = `translate(${cell.col * CELL} ${(SIZE - 1 - cell.row) * CELL})`;
   if (!onPlay) {
-    const contentsName = piece ? sideName(piece) : "empty";
-    const label = `${cell.square}: ${contentsName}${controlLabel}${valueLabel}${isLastMove ? ", last move" : ""}`;
     return (
       // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: <g> is not interactive
       <g
-        className={classes.join(" ")}
-        transform={transform}
+        {...shared}
         role="img"
-        aria-label={label}
         // Keeps the keyboard focus on a square that has just been played.
         tabIndex={cell.isCopy ? undefined : -1}
         aria-hidden={cell.isCopy}
@@ -204,15 +190,12 @@ function BoardSquare({
       </g>
     );
   }
-  classes.push("playable");
   return (
     // biome-ignore lint/a11y/useSemanticElements: SVG has no button element
     <g
-      className={classes.join(" ")}
-      transform={transform}
+      {...shared}
       role="button"
       tabIndex={0}
-      aria-label={`Play ${cell.square}${controlLabel}${valueLabel}`}
       onClick={onPlay}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -223,6 +206,32 @@ function BoardSquare({
       {contents}
     </g>
   );
+}
+
+function squareClasses(props: SquareProps): string {
+  const { cell, piece, controller, isLastMove, isBlocked, onPlay } = props;
+  const classes = ["square"];
+  if (cell.isCopy) classes.push("copy");
+  if (isLastMove) classes.push("last-move");
+  if (isBlocked && !piece) classes.push("blocked");
+  if (onPlay) classes.push("playable");
+  if (controller) classes.push(`only-${controller}`);
+  return classes.join(" ");
+}
+
+/** What a screen reader says for a square. */
+function squareLabel(props: SquareProps): string {
+  const { cell, piece, controller, value, isLastMove, onPlay } = props;
+  const parts = [
+    onPlay
+      ? `Play ${cell.square}`
+      : `${cell.square}: ${piece ? sideName(piece) : "empty"}`,
+  ];
+  if (controller) parts.push(`only ${sideName(controller)} can play`);
+  if (value) parts.push(`worth ${formatLead(value.lead)}`);
+  if (value?.isBest) parts.push("best");
+  if (isLastMove) parts.push("last move");
+  return parts.join(", ");
 }
 
 function Piece({ side }: { side: Side }) {

@@ -1,7 +1,5 @@
 //! What judges positions for the tree search.
 
-use std::{error::Error, fmt};
-
 use bsq_core::Square;
 
 use crate::NetInput;
@@ -29,16 +27,9 @@ pub trait Evaluator {
 
 /// Why an evaluator could not be loaded, or could not judge positions. Holds a
 /// short reason for logs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
 pub struct EvaluatorError(pub String);
-
-impl fmt::Display for EvaluatorError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl Error for EvaluatorError {}
 
 /// Judges each position on its own with a function, and never fails.
 #[cfg(test)]

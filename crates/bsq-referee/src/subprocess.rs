@@ -1,16 +1,20 @@
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command as Process, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::process::{Child, ChildStdin, ChildStdout, Command as Process, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use bsq_core::{Move, Rules};
 use bsq_players::{Game, Player, PlayerError, Score, SearchLimits, SearchReport};
 use bsq_protocol::{ChooseLimits, Command, Info, PROTOCOL_VERSION, Reply};
+use wait_timeout::ChildExt;
 
 /// The least time an engine gets to answer `rules`, because it may first have to
 /// get ready for the variant, as the perfect player does by solving it.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long an engine gets to end by itself after `quit`.
+const QUIT_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// An engine running as a child process, driven over its stdin and stdout
 /// with the [protocol](bsq_protocol).
@@ -96,19 +100,7 @@ impl SubprocessPlayer {
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("stdout is piped");
         let (sender, replies) = mpsc::channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let item = match line {
-                    Ok(line) if line.trim().is_empty() => continue,
-                    Ok(line) => Reply::parse(&line).map_err(|e| format!("bad reply {line:?}: {e}")),
-                    Err(e) => Err(format!("cannot read engine output: {e}")),
-                };
-                if sender.send(item).is_err() {
-                    return;
-                }
-            }
-            let _ = sender.send(Err("engine closed its output".to_owned()));
-        });
+        thread::spawn(move || read_replies(stdout, &sender));
         let mut player = Self {
             name,
             child,
@@ -118,18 +110,21 @@ impl SubprocessPlayer {
             reply_timeout,
             progress: Progress::default(),
         };
-        let version = Command::Protocol {
+        match player.shake_hands() {
+            Ok(()) => Ok(player),
+            Err(PlayerError::Failed(reason)) => Err(reason),
+            Err(PlayerError::Resigned) => unreachable!("only `choose` can be resigned"),
+        }
+    }
+
+    /// Checks that the engine speaks our version of the protocol.
+    fn shake_hands(&mut self) -> Result<(), PlayerError> {
+        let hello = Command::Protocol {
             version: PROTOCOL_VERSION,
         };
-        match player.exchange(&version, Some(reply_timeout)) {
-            Ok(Reply::Protocol { version }) if version == PROTOCOL_VERSION => Ok(player),
-            Ok(other) => {
-                Err(player.fail_message(format!("handshake failed: engine replied `{other}`")))
-            }
-            Err(_) => Err(player
-                .failure
-                .clone()
-                .expect("a failed exchange is recorded")),
+        match self.exchange(&hello, Some(self.reply_timeout))? {
+            Reply::Protocol { version } if version == PROTOCOL_VERSION => Ok(()),
+            other => Err(self.fail(format!("handshake failed: engine replied `{other}`"))),
         }
     }
 
@@ -153,16 +148,7 @@ impl SubprocessPlayer {
         }
         let deadline = timeout.map(|t| Instant::now() + t);
         loop {
-            let received = match deadline {
-                Some(deadline) => self
-                    .replies
-                    .recv_timeout(deadline.saturating_duration_since(Instant::now())),
-                None => self
-                    .replies
-                    .recv()
-                    .map_err(|_| RecvTimeoutError::Disconnected),
-            };
-            match received {
+            match self.next_line(deadline) {
                 Ok(Ok(reply)) if reply.is_terminal() => return Ok(reply),
                 Ok(Ok(Reply::Info(info))) => self.progress.update(info),
                 Ok(Ok(_board)) => {}
@@ -178,18 +164,43 @@ impl SubprocessPlayer {
         }
     }
 
+    /// Waits for the engine's next line, until `deadline` if there is one.
+    fn next_line(
+        &self,
+        deadline: Option<Instant>,
+    ) -> Result<Result<Reply, String>, RecvTimeoutError> {
+        match deadline {
+            Some(deadline) => {
+                let time_left = deadline.saturating_duration_since(Instant::now());
+                self.replies.recv_timeout(time_left)
+            }
+            None => Ok(self.replies.recv()?),
+        }
+    }
+
     /// Records the first failure, kills the child, and returns the error
     /// that every later call will return too.
     fn fail(&mut self, message: String) -> PlayerError {
-        PlayerError::Failed(self.fail_message(message))
-    }
-
-    /// Like [`fail`](Self::fail), but returns the bare message.
-    fn fail_message(&mut self, message: String) -> String {
         let message = self.failure.get_or_insert(message).clone();
         let _ = self.child.kill();
-        message
+        PlayerError::Failed(message)
     }
+}
+
+/// Sends each line of an engine's output to `sender`, as a reply or as what is wrong with
+/// it, until the output ends or nobody listens.
+fn read_replies(stdout: ChildStdout, sender: &Sender<Result<Reply, String>>) {
+    for line in BufReader::new(stdout).lines() {
+        let reply = match line {
+            Ok(line) if line.trim().is_empty() => continue,
+            Ok(line) => Reply::parse(&line).map_err(|e| format!("bad reply {line:?}: {e}")),
+            Err(e) => Err(format!("cannot read engine output: {e}")),
+        };
+        if sender.send(reply).is_err() {
+            return;
+        }
+    }
+    let _ = sender.send(Err("engine closed its output".to_owned()));
 }
 
 impl Player for SubprocessPlayer {
@@ -254,14 +265,9 @@ impl Drop for SubprocessPlayer {
         }
         // Closing stdin also ends an engine that missed the `quit`.
         self.stdin = None;
-        let deadline = Instant::now() + Duration::from_millis(500);
-        while Instant::now() < deadline {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            thread::sleep(Duration::from_millis(5));
+        if !matches!(self.child.wait_timeout(QUIT_TIMEOUT), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }

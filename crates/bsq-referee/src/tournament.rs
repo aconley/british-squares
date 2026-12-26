@@ -20,6 +20,17 @@ pub struct Standing {
     pub grade: Grade,
 }
 
+impl Standing {
+    /// The standing of a player that has not played yet.
+    fn new(name: &str) -> Self {
+        Self {
+            tally: Tally::new(name),
+            elo: 0.0,
+            grade: Grade::default(),
+        }
+    }
+}
+
 /// Plays `games_per_pair` games between every two of `players`, who take turns
 /// moving first, and returns the standings in the order of `players`. Calls
 /// `on_game` with each record as it finishes.
@@ -41,11 +52,7 @@ pub fn run_tournament(
     let solution = Solution::shared(rules.topology);
     let mut standings: Vec<Standing> = players
         .iter()
-        .map(|player| Standing {
-            tally: Tally::new(player.name()),
-            elo: 0.0,
-            grade: Grade::default(),
-        })
+        .map(|player| Standing::new(player.name()))
         .collect();
     let mut results = Vec::new();
     for b in 1..players.len() {
@@ -60,12 +67,12 @@ pub fn run_tournament(
                 limits,
                 |record, a_side| {
                     let grades = grade_game(record, solution);
-                    let (first, second) = match a_side {
-                        Side::First => (a, b),
-                        Side::Second => (b, a),
+                    let (grade_a, grade_b) = match a_side {
+                        Side::First => (grades.first, grades.second),
+                        Side::Second => (grades.second, grades.first),
                     };
-                    standings[first].grade.add(&grades.first);
-                    standings[second].grade.add(&grades.second);
+                    standings[a].grade.add(&grade_a);
+                    standings[b].grade.add(&grade_b);
                     on_game(record);
                 },
             );

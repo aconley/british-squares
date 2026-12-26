@@ -95,21 +95,14 @@ fn correct_placements(
     solution: &Solution,
     position: &Position,
 ) -> impl Iterator<Item = CorrectPlacement> {
-    let margin = margin(solution, position);
+    let margin = solution.margin_before_komi(position);
     let placements = position.legal_placements().iter().map(Move::Place);
     placements
         .map(|mv| {
-            let mut after = *position;
-            after.play_unchecked(mv);
+            let after = position.after(mv);
             CorrectPlacement { mv, after }
         })
-        .filter(move |placement| self::margin(solution, &placement.after) == margin)
-}
-
-fn margin(solution: &Solution, position: &Position) -> i8 {
-    solution
-        .margin_before_komi(position)
-        .expect("a position reached by legal moves is in the solution")
+        .filter(move |placement| solution.margin_before_komi(&placement.after) == margin)
 }
 
 /// How many of the replies open to a player are correct.
@@ -169,12 +162,6 @@ mod tests {
         game
     }
 
-    fn after(position: &Position, mv: Move) -> Position {
-        let mut after = *position;
-        after.play(mv).unwrap();
-        after
-    }
-
     /// The share of the replies in `position` that lose at least a point.
     fn share_of_mistakes(position: &Position) -> f64 {
         let solution = Solution::shared(RULES.topology);
@@ -185,8 +172,8 @@ mod tests {
         let mistakes = placements
             .iter()
             .filter(|&square| {
-                margin(solution, &after(position, Move::Place(square)))
-                    != margin(solution, position)
+                solution.margin_before_komi(&position.after(Move::Place(square)))
+                    != solution.margin_before_komi(position)
             })
             .count();
         mistakes as f64 / placements.count() as f64
@@ -200,8 +187,8 @@ mod tests {
                 let solution = Solution::shared(RULES.topology);
                 let position = game.position();
                 prop_assert_eq!(
-                    margin(solution, &after(position, mv)),
-                    margin(solution, position)
+                    solution.margin_before_komi(&position.after(mv)),
+                    solution.margin_before_komi(position)
                 );
             }
         }
@@ -215,11 +202,11 @@ mod tests {
             let position = game.position();
             prop_assume!(!position.legal_placements().is_empty());
             let chosen = choose(&mut PerfectPlayer::new(seed), &game).unwrap();
-            let chosen = share_of_mistakes(&after(position, chosen));
+            let chosen = share_of_mistakes(&position.after(chosen));
             let solution = Solution::shared(RULES.topology);
             for square in position.legal_placements() {
-                let other = after(position, Move::Place(square));
-                if margin(solution, &other) == margin(solution, position) {
+                let other = position.after(Move::Place(square));
+                if solution.margin_before_komi(&other) == solution.margin_before_komi(position) {
                     prop_assert!(share_of_mistakes(&other) <= chosen);
                 }
             }

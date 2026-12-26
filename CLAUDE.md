@@ -84,9 +84,9 @@ text. Use the GitHub username `aconley` and the noreply address
 - Dependencies are locked. New versions must be at least a week old when they
   are chosen (`.cargo/config.toml`, `ui/.npmrc` and `trainer/pyproject.toml`),
   and npm and Python packages may not run code when they are installed. Packages
-  still run code when we build or use them, so add one only if writing the code
-  ourselves would be unreasonable. GitHub's Dependabot alerts, enabled in the
-  repository settings, report known vulnerabilities on `main`.
+  still run code when we build or use them, so add only common ones with a clear
+  purpose, and turn off features that we don't need. GitHub's Dependabot alerts,
+  enabled in the repository settings, report known vulnerabilities on `main`.
 
 ## Learned from review
 
@@ -120,5 +120,13 @@ text. Use the GitHub username `aconley` and the noreply address
 - Command-line parsing uses `clap`'s derive API in every binary.
 - A function's doc comment says what it does. How it does it, such as bit
   distances and masks, goes in comments inside the function.
+- Prefer a common, focused library to our own version of what it does: `thiserror`
+  for error types, `strum` for the names of enum variants, `serde` derives instead of
+  matching strings. Keep our own only for a reason that is written next to it, such
+  as a measured gain.
+- There is no limit on the length of a function; many tiny ones can distract. Split one
+  when the part can be reused, when it has a contract worth stating, or when a clear
+  name makes the caller easier to read. If a part has no good, short, descriptive
+  name, leave it where it is.
 - Explain an algorithm that isn't obvious in its module documentation, with a
   small example, and say in the code what each step does and why it is right.

@@ -64,11 +64,7 @@ pub(crate) struct GameGrades {
 ///
 /// If `record` is a game of the other variant, or holds an illegal move.
 pub(crate) fn grade_game(record: &GameRecord, solution: &Solution) -> GameGrades {
-    let value = |position: &Position| {
-        solution
-            .margin_before_komi(position)
-            .expect("the solution holds every position of its variant")
-    };
+    let value = |position: &Position| solution.margin_before_komi(position);
     let mut grades = GameGrades::default();
     let mut position = Position::new(record.rules);
     let mut value_before = value(&position);
@@ -135,9 +131,7 @@ mod tests {
         // the first player loses takes one off, and every point that the second
         // player loses adds one.
         let empty = Position::new(Rules::BRITISH_DONUTS);
-        let value = Solution::shared(Topology::Torus)
-            .margin_before_komi(&empty)
-            .unwrap();
+        let value = Solution::shared(Topology::Torus).margin_before_komi(&empty);
         for seed in 0..50 {
             let record = play(
                 &mut RandomPlayer::new(seed),
