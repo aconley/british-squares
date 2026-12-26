@@ -46,7 +46,7 @@ function describePerfectPlay(margin: number): string {
 /** What the numbers on the board mean. */
 export function describeAnalysis(game: GameState, analysis: Analysis): string {
   if (analysis.kind === "solving") {
-    return "Solving the game. This can take about ten seconds, but only once.";
+    return "Solving the game. This can take a few seconds, but only once.";
   }
   const mover = sideName(game.to_move);
   return `${describePerfectPlay(analysis.margin)} Each number is how many points ${mover} wins by after that move, if both sides then play perfectly. A minus means that ${mover} loses. The best moves are green.`;

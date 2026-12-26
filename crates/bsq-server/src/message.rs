@@ -61,8 +61,8 @@
 //!   that may not be a whole number. It is `null` if an engine did not place the
 //!   last piece, after an `undo`, or if the engine did not give one.
 //! - `analysis` is `null` unless the browser has turned it on. It then has a
-//!   `kind`: `solving` at first, while the server solves the game, which takes about
-//!   ten seconds for British Squares and is done once; another `state` follows
+//!   `kind`: `solving` at first, while the server solves the game, which takes a
+//!   few seconds for British Squares and is done once; another `state` follows
 //!   when it is ready. Then it is `solved`:
 //!   `{"kind":"solved","margin":-1,"moves":[{"square":"b1","margin":-3}]}`. The
 //!   first `margin` is the final `margin` if both sides play perfectly from here

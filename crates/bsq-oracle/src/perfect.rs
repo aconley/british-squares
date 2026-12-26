@@ -18,7 +18,7 @@ use crate::Solution;
 /// they lose at least a point, and picks one of these at random.
 ///
 /// It solves the variant in [`new_game`](Player::new_game): at once for British
-/// Donuts, but for British Squares in about ten seconds with optimization. The
+/// Donuts, but for British Squares in a few seconds with optimization. The
 /// result is kept until the program ends and shared by all perfect players, so
 /// this happens once for each variant.
 pub struct PerfectPlayer {

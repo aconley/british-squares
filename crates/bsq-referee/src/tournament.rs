@@ -35,7 +35,7 @@ impl Standing {
 /// moving first, and returns the standings in the order of `players`. Calls
 /// `on_game` with each record as it finishes.
 ///
-/// The variant is solved first, to grade the moves, which takes about ten seconds
+/// The variant is solved first, to grade the moves, which takes a few seconds
 /// for British Squares. A player that fails or resigns loses the game, and the
 /// moves it made until then are still graded.
 ///

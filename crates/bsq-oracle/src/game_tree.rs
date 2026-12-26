@@ -1,8 +1,30 @@
-//! Walks every position that can follow a given one, each once.
+//! Walks every position that can follow a given one.
+
+use std::collections::HashMap;
 
 use bsq_core::{Move, Position, PositionKey, Rules, Side, Topology};
+use rustc_hash::FxBuildHasher;
 
-use crate::position_map::PositionMap;
+/// Where [`fold_game_tree`] keeps the values of the positions already done.
+pub(crate) trait Memo<Value> {
+    /// The value remembered for `key`.
+    fn recall(&self, key: PositionKey) -> Option<Value>;
+
+    /// Remembers `value` for `key`.
+    fn remember(&mut self, key: PositionKey, value: Value);
+}
+
+impl<Value: Copy> Memo<Value> for HashMap<PositionKey, Value, FxBuildHasher> {
+    #[inline]
+    fn recall(&self, key: PositionKey) -> Option<Value> {
+        self.get(&key).copied()
+    }
+
+    #[inline]
+    fn remember(&mut self, key: PositionKey, value: Value) {
+        self.insert(key, value);
+    }
+}
 
 /// Combines values over the whole game tree below `position`, from the ends of
 /// the game back up to `position`, and returns the result there.
@@ -22,19 +44,20 @@ use crate::position_map::PositionMap;
 ///   applied to all the legal moves in turn, in no particular order.
 /// - `values` holds the positions already done, so that none is worked out
 ///   twice. Afterwards it also holds `position` and every position that can
-///   follow it.
+///   follow it. If other threads add to it at the same time, a position may be
+///   worked out by more than one of them.
 ///
 /// The values must be the same for symmetric positions.
-pub(crate) fn fold_game_tree<Value: Copy + Default>(
+pub(crate) fn fold_game_tree<Value: Copy>(
     position: &Position,
-    values: &mut PositionMap<Value>,
+    values: &mut impl Memo<Value>,
     finished: &mut impl FnMut(&Position) -> Value,
     combine: &impl Fn(Side, Value, Value) -> Value,
 ) -> Value {
     // Recursion is safe because games are short: at most 32 positions deep in
     // British Squares. A loop with its own stack was about 10% slower.
     let key = PositionKey::new(position);
-    if let Some(value) = values.get(key) {
+    if let Some(value) = values.recall(key) {
         return value;
     }
     let mut after = |mv| fold_game_tree(&position.after(mv), values, finished, combine);
@@ -49,7 +72,7 @@ pub(crate) fn fold_game_tree<Value: Copy + Default>(
         None if position.is_over() => finished(position),
         None => after(Move::Pass),
     };
-    values.insert(key, value);
+    values.remember(key, value);
     value
 }
 
@@ -69,7 +92,7 @@ pub struct GameCounts {
 /// not affect them.
 pub fn count_games(topology: Topology) -> GameCounts {
     let start = Position::new(Rules { topology, komi: 0 });
-    let mut values = PositionMap::new();
+    let mut values = HashMap::default();
     let mut finished_positions = 0;
     // Each finished position is visited once.
     let mut finished = |_: &Position| {
@@ -143,7 +166,7 @@ pub(crate) mod tests {
     proptest! {
         #[test]
         fn fold_game_tree_counts_every_game_once(position in any_late_position()) {
-            let mut values = PositionMap::new();
+            let mut values = HashMap::default();
             let games = fold_game_tree(&position, &mut values, &mut |_| 1, &|_, a: u64, b| a + b);
             prop_assert_eq!(games, count_one_by_one(&position));
         }

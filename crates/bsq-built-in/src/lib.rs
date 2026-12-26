@@ -25,7 +25,7 @@ pub enum BuiltInPlayer {
     /// Picks a uniformly random legal move.
     Random,
     /// Never gives a point away: looks moves up in the solved game. Solves it
-    /// when a game starts, which takes about ten seconds for British Squares.
+    /// when a game starts, which takes a few seconds for British Squares.
     Perfect,
 }
 

@@ -1,7 +1,7 @@
 //! What every move is worth under perfect play, looked up in the exact solution of
 //! the game.
 //!
-//! Solving British Squares takes about ten seconds, so it happens only when the
+//! Solving British Squares takes a few seconds, so it happens only when the
 //! browser first asks for an analysis, and on another thread. Until then, the
 //! analysis says that the game is being solved. A solution is kept while the server
 //! runs, and the `perfect` engine uses the same one.

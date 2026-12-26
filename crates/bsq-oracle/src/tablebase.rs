@@ -19,7 +19,7 @@ use bsq_core::{PositionKey, Topology};
 use fnv::FnvHasher;
 
 use crate::Solution;
-use crate::position_map::PositionMap;
+use crate::margin_table::{MarginTable, PositionMargin};
 
 const MAGIC: &[u8; 8] = b"BSQTABLE";
 
@@ -43,14 +43,14 @@ impl Solution {
     /// The contents of a tablebase file with this solution, for
     /// [`Solution::from_bytes`]. The same solution always gives the same bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut entries: Vec<(PositionKey, i8)> = self.margins.iter().collect();
-        entries.sort_unstable_by_key(|(key, _)| key.bits());
+        let mut entries: Vec<PositionMargin> = self.margins.iter().collect();
+        entries.sort_unstable_by_key(|entry| entry.key.bits());
 
         // The magic, version and topology, then the entries and the checksum.
         let mut bytes = Vec::with_capacity(MAGIC.len() + 2 + 8 * (entries.len() + 1));
         bytes.extend(MAGIC);
         bytes.extend([VERSION, topology_code(self.topology)]);
-        for (key, margin) in entries {
+        for PositionMargin { key, margin } in entries {
             let entry = key.bits() | u64::from(margin as u8) << MARGIN_SHIFT;
             bytes.extend(entry.to_le_bytes());
         }
@@ -91,11 +91,11 @@ impl Solution {
             .find(|&known| topology_code(known) == *topology)
             .ok_or(damaged)?;
 
-        let mut margins = PositionMap::with_capacity(entries.len());
+        let margins = MarginTable::with_capacity(entries.len());
         for &entry in entries {
             let entry = u64::from_le_bytes(entry);
             let margin = (entry >> MARGIN_SHIFT) as i8;
-            margins.insert(PositionKey::from_bits(entry), margin);
+            margins.insert_margin(PositionKey::from_bits(entry), margin);
         }
         Ok(Self { topology, margins })
     }
@@ -142,9 +142,9 @@ mod tests {
         let solution = Solution::compute(Topology::Torus);
         let read = Solution::from_bytes(&DONUTS).unwrap();
         assert_eq!(read.topology(), Topology::Torus);
-        assert_eq!(read.margins.len(), solution.margins.len());
-        for (key, margin) in solution.margins.iter() {
-            assert_eq!(read.margins.get(key), Some(margin));
+        assert_eq!(read.margins.iter().count(), solution.margins.iter().count());
+        for PositionMargin { key, margin } in solution.margins.iter() {
+            assert_eq!(read.margins.get_margin(key), Some(margin));
         }
     }
 
@@ -163,8 +163,8 @@ mod tests {
         for name in ["b2", "d3", "c5", "a4", "e1"] {
             position.play(name.parse().unwrap()).unwrap();
         }
-        let mut margins = PositionMap::new();
-        solve(&position, &mut margins);
+        let margins = MarginTable::with_capacity(200_000);
+        solve(&position, &margins);
         let topology = Topology::Plane;
         let bytes = Solution { topology, margins }.to_bytes();
         assert_eq!((VERSION, checksum(&bytes)), (1, 0x4bf1_017c_8aca_1a06));

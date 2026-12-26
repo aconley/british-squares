@@ -10,7 +10,7 @@ use crate::{Position, Side, Square};
 /// lowest, the second player's pieces, the first player's, and the side to
 /// move. The rules are left out, so keys from different variants must not be
 /// mixed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PositionKey(u64);
 
 impl PositionKey {

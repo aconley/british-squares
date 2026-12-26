@@ -31,7 +31,7 @@ enum Command {
     /// end. A player SPEC is the name of a built-in player, which may take a seed, as
     /// in `random:7`, or `cmd:<command line>` for an engine subprocess; in the
     /// command line, an argument that contains spaces or backslashes needs quotes, as in a shell.
-    /// `perfect` solves the game before the first one starts, which takes about ten
+    /// `perfect` solves the game before the first one starts, which takes a few
     /// seconds for British Squares.
     ///
     /// A subprocess that crashes, sends garbage or times out forfeits that game
@@ -53,7 +53,7 @@ enum Command {
     ///   perfect play. Passes are not counted.
     /// - points lost/move: how many points a move gave away on average.
     ///
-    /// To grade the moves, the game is solved first, which takes about ten seconds
+    /// To grade the moves, the game is solved first, which takes a few seconds
     /// for British Squares.
     ///
     /// A player SPEC is the same as for `match`, and failures are handled in the
@@ -65,7 +65,7 @@ enum Command {
     ///
     /// Plays one game against a player SPEC: the name of a built-in player, which may
     /// take a seed, as in `random:7`, or `cmd:<command line>` for an engine subprocess.
-    /// `perfect` solves the game before it starts, which takes about ten seconds for
+    /// `perfect` solves the game before it starts, which takes a few seconds for
     /// British Squares. Enter moves like `c3`; `help` lists the commands, and `quit`
     /// or `resign` gives up the game. You pass automatically when you have no
     /// placement. X moves first.

@@ -76,7 +76,7 @@ struct Cli {
     /// Time limit per engine move, in milliseconds.
     ///
     /// The first move of `perfect` can take longer: it solves the game when one
-    /// starts, which takes about ten seconds for British Squares and happens
+    /// starts, which takes a few seconds for British Squares and happens
     /// once while the server runs.
     #[arg(long, value_name = "MS", default_value_t = 1000)]
     movetime: u64,

@@ -27,7 +27,7 @@ struct Cli {
 enum Command {
     /// Solve a game completely and save the result
     ///
-    /// British Squares takes about ten seconds in a release build and makes a
+    /// British Squares takes a few seconds in a release build and makes a
     /// file of 66 MiB. British Donuts takes a moment.
     Solve {
         /// The game to solve.
