@@ -63,8 +63,6 @@ pub enum Info {
     Time(u64),
     /// `info score <score>`: the evaluation so far.
     Score(Score),
-    /// `info pv <move>...`: the best line found so far, best move first.
-    Pv(Vec<Move>),
 }
 
 /// One line sent by a player. See the [crate documentation](crate) for the
@@ -94,8 +92,6 @@ pub enum Reply {
     BestMove(Move),
     /// `resign`: the player gives up the game instead of choosing a move.
     Resign,
-    /// `score <value> exact|est`.
-    Score(Score),
     /// `legal <move>...`.
     Legal(Vec<Move>),
     /// `board <text>`, a progress line carrying one line of the board
@@ -146,7 +142,6 @@ impl Reply {
             "info" => return parse_info(tokens).map(Self::Info),
             "bestmove" => Self::BestMove(parse_value(expect(&mut tokens, "move")?)?),
             "resign" => Self::Resign,
-            "score" => Self::Score(Score::parse(&mut tokens)?),
             "legal" => return Ok(Self::Legal(parse_moves(tokens)?)),
             other => return Err(ParseError::syntax(format!("unknown reply {other:?}"))),
         };
@@ -162,7 +157,6 @@ fn parse_info(mut tokens: Tokens<'_>) -> Result<Info, ParseError> {
         "nodes" => Info::Nodes(parse_number(expect(&mut tokens, "nodes")?, "nodes")?),
         "time" => Info::Time(parse_number(expect(&mut tokens, "time")?, "time")?),
         "score" => Info::Score(Score::parse(&mut tokens)?),
-        "pv" => return Ok(Info::Pv(parse_moves(tokens)?)),
         other => return Err(ParseError::syntax(format!("unknown info key {other:?}"))),
     };
     finish(tokens)?;
@@ -190,15 +184,10 @@ impl fmt::Display for Reply {
                     Info::Nodes(nodes) => write!(f, "nodes {nodes}"),
                     Info::Time(ms) => write!(f, "time {ms}"),
                     Info::Score(score) => write!(f, "score {score}"),
-                    Info::Pv(moves) => {
-                        f.write_str("pv")?;
-                        write_moves(f, moves)
-                    }
                 }
             }
             Self::BestMove(mv) => write!(f, "bestmove {mv}"),
             Self::Resign => f.write_str("resign"),
-            Self::Score(score) => write!(f, "score {score}"),
             Self::Legal(moves) => {
                 f.write_str("legal")?;
                 write_moves(f, moves)

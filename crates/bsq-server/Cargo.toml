@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+bsq-built-in = { path = "../bsq-built-in" }
 bsq-core = { path = "../bsq-core" }
 bsq-oracle = { path = "../bsq-oracle" }
 bsq-players = { path = "../bsq-players" }

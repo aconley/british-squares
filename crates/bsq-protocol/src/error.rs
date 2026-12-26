@@ -17,9 +17,6 @@ pub enum ErrorKind {
     /// The command is well formed but the game is over, so it cannot be done:
     /// `choose` or `play` after the game has ended (`game-over`).
     GameOver,
-    /// The command is well formed but this player cannot do it: `eval` to a
-    /// player that cannot evaluate positions (`unsupported`).
-    Unsupported,
     /// The player behind the engine broke down, for example a crashed
     /// subprocess or closed input (`failed`). The detail says why. A
     /// resignation is not an error but [`Reply::Resign`](crate::Reply::Resign).
@@ -35,7 +32,6 @@ impl ErrorKind {
             Self::Syntax => "syntax",
             Self::Version => "version",
             Self::GameOver => "game-over",
-            Self::Unsupported => "unsupported",
             Self::Failed => "failed",
         }
     }
@@ -47,7 +43,6 @@ impl ErrorKind {
             Self::Syntax,
             Self::Version,
             Self::GameOver,
-            Self::Unsupported,
             Self::Failed,
         ]
         .into_iter()

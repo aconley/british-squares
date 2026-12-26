@@ -6,14 +6,17 @@ use std::process::ExitCode;
 use bsq_referee::{Standing, player_from_spec, run_tournament};
 use clap::Args;
 
-use crate::cli::{GameLog, SeriesOptions};
+use crate::cli::{GameLog, SeriesOptions, describe_spec};
 
 /// The options of `tournament`.
 #[derive(Args)]
 pub struct TournamentArgs {
-    /// The players, at least two: random, greedy, easy, medium, hard or perfect,
-    /// each with an optional :SEED, or cmd:<command line>.
-    #[arg(value_name = "SPEC", required = true, num_args = 2..)]
+    #[arg(
+        value_name = "SPEC",
+        required = true,
+        num_args = 2..,
+        help = describe_spec("The players, at least two")
+    )]
     players: Vec<String>,
 
     /// Number of games between every two players.

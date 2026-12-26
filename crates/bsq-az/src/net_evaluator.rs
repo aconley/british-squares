@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use bsq_core::{Square, Topology};
+use bsq_players::RulesPreset;
 use clap::ValueEnum;
 use ort::{
     environment::Environment,
@@ -79,18 +80,13 @@ impl NetEvaluator {
         let session = builder.commit_from_file(net).map_err(failed)?;
 
         let rules = session.metadata().map_err(failed)?.custom("rules");
-        let topology = match rules.as_deref() {
-            Some("squares") => Topology::Plane,
-            Some("donuts") => Topology::Torus,
-            other => {
-                return Err(EvaluatorError(format!(
-                    "{} is a net for {}",
-                    net.display(),
-                    other.unwrap_or("unknown rules"),
-                )));
-            }
-        };
-        Ok(Self { session, topology })
+        let rules = rules.as_deref().unwrap_or("unknown rules");
+        let preset = RulesPreset::from_str(rules, false)
+            .map_err(|_| EvaluatorError(format!("{} is a net for {rules}", net.display())))?;
+        Ok(Self {
+            session,
+            topology: preset.rules().topology,
+        })
     }
 
     /// The board of the variant that the net was trained for. Its judgments are

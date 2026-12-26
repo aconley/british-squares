@@ -16,8 +16,10 @@ use bsq_protocol::{ChooseLimits, Command, ErrorKind, Info, PROTOCOL_VERSION, Rep
 /// `output`, which is flushed after every reply.
 ///
 /// The game starts as British Squares (plane, komi 2). `player` is told about
-/// each new game, but about that first one only if `choose` comes before any
-/// command that starts another, because getting ready for a game can be slow.
+/// each new game (`rules` or `newgame`), but about that first one only if `choose`
+/// comes before any other, because getting ready for a game can be slow. `position`
+/// is not a new game, so that a controller can send the moves so far before every
+/// `choose` without making the player forget what it has found.
 /// Blank lines are ignored without a reply, so a controller may use them as
 /// separators.
 ///
@@ -26,9 +28,9 @@ use bsq_protocol::{ChooseLimits, Command, ErrorKind, Info, PROTOCOL_VERSION, Rep
 /// the move say what it found. If the player resigns, `choose` answers
 /// `resign`. If the player fails, or misbehaves by choosing an illegal move
 /// or no move while the game goes on, `choose` answers `error failed` with
-/// the reason. A failure when the player is told about a new game (on
-/// `rules`, `newgame` or `position`) is deferred: that command answers `ok`
-/// and the next `choose` reports it, unless a later new game succeeds first.
+/// the reason. A failure when the player is told about a new game is deferred:
+/// `rules` or `newgame` answers `ok` and the next `choose` reports it, unless a
+/// later new game succeeds first.
 /// Errors returned are I/O errors on `input` or `output`; protocol mistakes
 /// by the controller get `error` replies instead.
 pub fn run<P: Player + ?Sized>(
@@ -89,10 +91,10 @@ impl<'a, P: Player + ?Sized> Engine<'a, P> {
         output.flush()
     }
 
-    /// Replaces the game with `game` and tells the player about it.
-    fn start(&mut self, game: Game) {
-        self.setup = Some(self.player.new_game(game.rules()));
-        self.game = game;
+    /// Starts a new game and tells the player about it.
+    fn start(&mut self, rules: Rules) {
+        self.setup = Some(self.player.new_game(rules));
+        self.game = Game::new(rules);
     }
 
     /// Answers one parsed command, writing any progress lines and then
@@ -110,16 +112,16 @@ impl<'a, P: Player + ?Sized> Engine<'a, P> {
                 format!("unsupported version {version}; this engine speaks {PROTOCOL_VERSION}"),
             ),
             Command::Rules(rules) => {
-                self.start(Game::new(rules));
+                self.start(rules);
                 writeln!(out, "{}", Reply::Ok)
             }
             Command::NewGame => {
-                self.start(Game::new(self.game.rules()));
+                self.start(self.game.rules());
                 writeln!(out, "{}", Reply::Ok)
             }
             Command::Position { moves } => match Game::from_moves(self.game.rules(), moves) {
                 Ok(game) => {
-                    self.start(game);
+                    self.game = game;
                     writeln!(out, "{}", Reply::Ok)
                 }
                 Err(illegal) => error(out, ErrorKind::Illegal, illegal.0.to_string()),
@@ -162,7 +164,6 @@ impl<'a, P: Player + ?Sized> Engine<'a, P> {
                     }
                 }
             }
-            Command::Eval => error(out, ErrorKind::Unsupported, "this player cannot evaluate"),
             Command::Legal => writeln!(out, "{}", Reply::Legal(self.legal_moves())),
             Command::Show => {
                 let position = self.game.position();
@@ -333,13 +334,12 @@ mod tests {
             script.push_str(&format!("play {mv}\n"));
             game.play(mv).unwrap();
         }
-        script.push_str("choose\nplay a1\nlegal\neval\n");
+        script.push_str("choose\nplay a1\nlegal\n");
         let replies = session(&script);
-        let tail = &replies[replies.len() - 4..];
+        let tail = &replies[replies.len() - 3..];
         assert!(tail[0].starts_with("error game-over"), "{tail:?}");
         assert!(tail[1].starts_with("error game-over"), "{tail:?}");
         assert_eq!(tail[2], "legal");
-        assert!(tail[3].starts_with("error unsupported"), "{tail:?}");
     }
 
     /// A player that misbehaves in a chosen way: its first
@@ -529,6 +529,15 @@ mod tests {
     #[test]
     fn the_player_is_told_once_about_a_first_game_it_plays() {
         assert_eq!(new_games("choose\nchoose\n"), [Rules::BRITISH_SQUARES]);
+    }
+
+    #[test]
+    fn the_player_is_not_told_about_a_position() {
+        let script = "newgame\nposition moves a1\nchoose\nposition moves a1 c3\nchoose\n";
+        assert_eq!(new_games(script), [Rules::BRITISH_SQUARES]);
+        // Unless it has not heard about any game yet.
+        let script = "position moves a1\nchoose\nposition moves a1 c3\nchoose\n";
+        assert_eq!(new_games(script), [Rules::BRITISH_SQUARES]);
     }
 
     #[test]

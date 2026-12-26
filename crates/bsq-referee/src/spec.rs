@@ -1,24 +1,23 @@
 use std::time::Duration;
 
+use bsq_built_in::BuiltInPlayer;
 use bsq_core::{Move, Rules};
-use bsq_oracle::PerfectPlayer;
-use bsq_players::{
-    Game, GreedyPlayer, Player, PlayerError, RandomPlayer, SearchLimits, SearchReport,
-};
-use bsq_search::{AlphaBetaPlayer, Level};
+use bsq_players::{Game, Player, PlayerError, SearchLimits, SearchReport};
 
 use crate::subprocess::SubprocessPlayer;
 
 /// Builds a player from a command-line spec:
 ///
-/// - `random`, `greedy`, `easy`, `medium`, `hard` or `perfect`, optionally with a
-///   seed as in `random:7`; without one, `default_seed` is used;
+/// - the name of a [`BuiltInPlayer`], optionally with a seed as in `random:7`;
+///   without one, `default_seed` is used;
 /// - `cmd:<command line>`, an engine subprocess. The line is split on
 ///   whitespace, so arguments cannot contain spaces or quotes.
 ///
 /// A built-in player is named `kind:seed` with the seed it was actually given
-/// (`random` with a default seed of 9 is `random:9`), so a log records what
-/// is needed to reproduce the game. A subprocess is named by its whole spec.
+/// (`random` with a default seed of 9 is `random:9`), so that a log says how to
+/// reproduce the whole series. A single game also depends on those before it,
+/// because its players go on drawing random numbers. A subprocess is named by its
+/// whole spec.
 ///
 /// `reply_timeout` applies to a subprocess only. It bounds the handshake and
 /// each command that does no searching, except that getting ready for a new game
@@ -47,23 +46,16 @@ pub fn player_from_spec(
         }
         None => (spec, default_seed),
     };
-    let player: Box<dyn Player> = match kind {
-        "random" => Box::new(RandomPlayer::new(seed)),
-        "greedy" => Box::new(GreedyPlayer::new(seed)),
-        "easy" => Box::new(AlphaBetaPlayer::new(Level::Easy, seed)),
-        "medium" => Box::new(AlphaBetaPlayer::new(Level::Medium, seed)),
-        "hard" => Box::new(AlphaBetaPlayer::new(Level::Hard, seed)),
-        "perfect" => Box::new(PerfectPlayer::new(seed)),
-        _ => {
-            return Err(format!(
-                "unknown player {spec:?}: expected random, greedy, easy, medium, hard, perfect \
-                 or cmd:<command>"
-            ));
-        }
-    };
+    let built_in = BuiltInPlayer::from_name(kind).ok_or_else(|| {
+        let names: Vec<_> = BuiltInPlayer::all().iter().map(|p| p.name()).collect();
+        format!(
+            "unknown player {spec:?}: expected {} or cmd:<command>",
+            names.join(", ")
+        )
+    })?;
     Ok(Box::new(SeededPlayer {
         name: format!("{kind}:{seed}"),
-        player,
+        player: built_in.build(seed),
     }))
 }
 
@@ -127,7 +119,7 @@ mod tests {
             let mut player = player_from_spec(spec, 0, TIMEOUT).unwrap();
             player.choose_move(&game, &limits).unwrap()
         };
-        let mut direct = RandomPlayer::new(7);
+        let mut direct = BuiltInPlayer::Random.build(7);
         assert_eq!(
             first_move("random:7"),
             direct.choose_move(&game, &limits).unwrap()

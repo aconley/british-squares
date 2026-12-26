@@ -106,8 +106,9 @@ impl Player for AlphaBetaPlayer {
     }
 
     fn new_game(&mut self, rules: Rules) -> Result<(), PlayerError> {
-        // Start afresh even under the same rules, so that a game depends only on
-        // the seed and not on the games before it.
+        // Start afresh even under the same rules, so that what it remembers from
+        // earlier games has no influence. Its random numbers do go on, or it would
+        // play the same game again and again.
         self.searcher = Searcher::new(rules, SquareControl);
         self.rules = rules;
         Ok(())

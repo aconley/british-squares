@@ -42,6 +42,7 @@ The engine binary loads the alpha-beta search, the AlphaZero player or the perfe
 | `search` | library | Rust | Live alpha-beta: transposition table, move ordering, iterative deepening, heuristic evaluation |
 | `oracle` | library and CLI | Rust | Full memoized solve and tablebase, for tests, grading, the perfect player and the analysis view |
 | `az` | library | Rust | MCTS, self-play, ONNX inference through `ort` |
+| `built-in` | library | Rust | The one list of players that need only a name and a seed, for the engine, the referee and the server |
 | `engine` | binary | Rust | Speaks the protocol and wraps any player |
 | `referee` | binary | Rust | Runs matches, logs games, rates players, grades against the oracle |
 | `server` | binary | Rust | Runs games for the web UI over a WebSocket: owns the game and runs the engines, built in or as subprocesses |
@@ -64,12 +65,11 @@ Squares are named `a1` to `e5` (columns a to e, rows 1 to 5), plus `pass`.
 | `position moves c2 b4 ...` | `ok` | Set a position from a move list (may be empty) |
 | `play d4` / `play pass` | `ok`, `error illegal` or `error game-over` | Apply one move |
 | `choose`, `choose movetime 500`, `choose depth 8` (or both) | `info ...` lines, then `bestmove d2`, or `resign` (or `error game-over`, or `error failed` if the player broke down) | Search and choose a move; the move is not played, the controller sends it back as `play` |
-| `eval` | `score +2 exact`, `score +0.7 est` or `error unsupported` | Report the engine's evaluation, from the first player's point of view |
 | `legal` | `legal a1 a2 ...` | List legal moves |
 | `show` | `board ...` lines, then `ok` | Board as text, for debugging |
 | `quit` | none | Exit |
 
-Every command gets zero or more progress lines (`info`, `board`) and one terminal line (`ok`, `error <kind> [detail]`, `protocol`, `bestmove`, `resign`, `score` or `legal`), so a reader always knows when a reply has ended. Blank lines are ignored and get no reply. The full syntax is the module documentation of `bsq-protocol`.
+Every command gets zero or more progress lines (`info`, `board`) and one terminal line (`ok`, `error <kind> [detail]`, `protocol`, `bestmove`, `resign` or `legal`), so a reader always knows when a reply has ended. Blank lines are ignored and get no reply. The full syntax is the module documentation of `bsq-protocol`.
 
 Messages carry a version handshake so a controller and an engine can change separately. The web UI does not use this protocol: it exchanges whole-game JSON messages with the server, specified in the `message` module of `bsq-server`.
 

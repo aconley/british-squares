@@ -63,7 +63,6 @@ fn arb_command() -> impl Strategy<Value = Command> {
                 depth,
             })
         }),
-        Just(Command::Eval),
         Just(Command::Legal),
         Just(Command::Show),
         Just(Command::Quit),
@@ -77,7 +76,6 @@ fn arb_kind() -> impl Strategy<Value = ErrorKind> {
         Just(ErrorKind::Syntax),
         Just(ErrorKind::Version),
         Just(ErrorKind::GameOver),
-        Just(ErrorKind::Unsupported),
         Just(ErrorKind::Failed),
     ]
 }
@@ -95,10 +93,8 @@ fn arb_reply() -> impl Strategy<Value = Reply> {
         any::<u64>().prop_map(|n| Reply::Info(Info::Nodes(n))),
         any::<u64>().prop_map(|t| Reply::Info(Info::Time(t))),
         arb_score().prop_map(|s| Reply::Info(Info::Score(s))),
-        arb_moves().prop_map(|m| Reply::Info(Info::Pv(m))),
         arb_move().prop_map(Reply::BestMove),
         Just(Reply::Resign),
-        arb_score().prop_map(Reply::Score),
         arb_moves().prop_map(Reply::Legal),
         // Verbatim text: anything without a line break, spaces included.
         "[ -~]{0,30}".prop_map(Reply::Board),
@@ -253,19 +249,16 @@ fn replies_parse_from_documented_examples() {
     assert_eq!(reply("bestmove pass"), Reply::BestMove(Move::Pass));
     assert_eq!(reply("resign"), Reply::Resign);
     assert_eq!(Reply::Resign.to_string(), "resign");
-    assert_eq!(reply("score +2 exact"), Reply::Score(Score::Exact(2)));
-    assert_eq!(reply("score -3 exact"), Reply::Score(Score::Exact(-3)));
-    assert_eq!(reply("score +0.7 est"), Reply::Score(Score::Estimate(0.7)));
     assert_eq!(
         reply("legal a1 a2 pass"),
         Reply::Legal(vec![sq("a1"), sq("a2"), Move::Pass])
     );
     assert_eq!(reply("legal"), Reply::Legal(vec![]));
-    assert_eq!(
-        reply("info pv a1 b2"),
-        Reply::Info(Info::Pv(vec![sq("a1"), sq("b2")]))
-    );
     assert_eq!(reply("info depth 6"), Reply::Info(Info::Depth(6)));
+    assert_eq!(
+        reply("info score -3 exact"),
+        Reply::Info(Info::Score(Score::Exact(-3)))
+    );
     assert_eq!(
         reply("info score -1.5 est"),
         Reply::Info(Info::Score(Score::Estimate(-1.5)))
@@ -293,12 +286,12 @@ fn malformed_replies_are_rejected() {
         "bestmove f1",
         "resign now",
         "resigned",
-        "score 2 exact",
-        "score +2",
-        "score +2 sure",
-        "score +0.5 exact",
-        "score +nan est",
-        "score +inf est",
+        "info score 2 exact",
+        "info score +2",
+        "info score +2 sure",
+        "info score +0.5 exact",
+        "info score +nan est",
+        "info score +inf est",
         "info",
         "info nodes",
         "info nodes -1",
@@ -364,7 +357,6 @@ fn every_error_kind_parses_and_prints() {
         ("syntax", ErrorKind::Syntax),
         ("version", ErrorKind::Version),
         ("game-over", ErrorKind::GameOver),
-        ("unsupported", ErrorKind::Unsupported),
         ("failed", ErrorKind::Failed),
     ] {
         let expected = Reply::Error { kind, detail: None };
@@ -377,7 +369,6 @@ fn every_error_kind_parses_and_prints() {
 fn only_info_and_board_are_progress_lines() {
     assert!(reply("bestmove a1").is_terminal());
     assert!(reply("resign").is_terminal());
-    assert!(reply("score +1 exact").is_terminal());
     assert!(reply("legal").is_terminal());
     assert!(reply("protocol 1").is_terminal());
     assert!(reply("error illegal").is_terminal());

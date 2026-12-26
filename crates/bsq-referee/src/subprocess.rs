@@ -41,8 +41,7 @@ pub(crate) struct SubprocessPlayer {
     progress: Progress,
 }
 
-/// The latest `info` line of each kind, if there was one. The best line of play
-/// (`info pv`) is left out, since nothing uses it.
+/// The latest `info` line of each kind, if there was one.
 #[derive(Debug, Default)]
 struct Progress {
     depth: Option<u32>,
@@ -64,7 +63,6 @@ impl Progress {
                 };
                 self.score = Some(Score { points, exact });
             }
-            Info::Pv(_) => {}
         }
     }
 
@@ -136,7 +134,8 @@ impl SubprocessPlayer {
     }
 
     /// Sends `command` and returns the terminal reply, keeping what `info`
-    /// lines before it say in `progress`. Without a `timeout` it waits as long as the engine lives.
+    /// lines before it say in `progress`. Without a `timeout` it waits as long as
+    /// the engine lives.
     fn exchange(
         &mut self,
         command: &Command,

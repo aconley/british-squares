@@ -34,6 +34,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{HeaderValue, header};
 use axum::routing::get;
+use bsq_built_in::BuiltInPlayer;
 use bsq_players::SearchLimits;
 use clap::Parser;
 use tokio::net::TcpListener;
@@ -104,12 +105,13 @@ fn parse_engine(text: &str) -> Result<EngineOption, String> {
 /// game.
 fn all_engines(extra: Vec<EngineOption>) -> Result<Vec<EngineOption>, String> {
     // The page offers the first one as the opponent at the start.
-    let mut engines: Vec<_> = ["easy", "medium", "hard", "greedy", "random", "perfect"]
-        .map(|name| EngineOption {
-            name: name.to_owned(),
-            spec: name.to_owned(),
+    let mut engines: Vec<_> = BuiltInPlayer::all()
+        .iter()
+        .map(|player| EngineOption {
+            name: player.name().to_owned(),
+            spec: player.name().to_owned(),
         })
-        .into();
+        .collect();
     for engine in extra {
         if engines.iter().any(|other| other.name == engine.name) {
             return Err(format!("two engines are named {:?}", engine.name));

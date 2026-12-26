@@ -22,7 +22,6 @@
 //! | `position moves c2 b4 pass` | Set the position by playing the moves from the empty board; the list may be empty |
 //! | `play d4` | Apply one move |
 //! | `choose`, `choose movetime 500`, `choose depth 8`, `choose movetime 500 depth 8` | Search and choose a move; each limit is optional, in either order |
-//! | `eval` | Report the evaluation of the position |
 //! | `legal` | List the legal moves |
 //! | `show` | Draw the board as text |
 //! | `quit` | Exit; no reply |
@@ -48,10 +47,9 @@
 //! | `ok` | The command succeeded and has nothing to report |
 //! | `error <kind> [detail]` | The command failed; kinds are listed below, and the optional detail is free text on one line |
 //! | `protocol 1` | The version the engine speaks, answering the handshake |
-//! | `info depth 6`, `info nodes 1200`, `info time 35`, `info score +2 exact`, `info pv a1 b2` | Progress while searching; one key per line, `time` in milliseconds |
+//! | `info depth 6`, `info nodes 1200`, `info time 35`, `info score +2 exact` | Progress while searching; one key per line, `time` in milliseconds |
 //! | `bestmove d2` | The move chosen by `choose` |
 //! | `resign` | The player gives up the game instead of choosing a move, answering `choose` (as GTP's `= resign`) |
-//! | `score +2 exact`, `score +0.7 est` | The evaluation, answering `eval` |
 //! | `legal a1 a2 pass` | The legal moves, answering `legal` |
 //! | `board <text>` | One line of the board drawing, answering `show` |
 //!
@@ -63,16 +61,17 @@
 //! The error kinds are `illegal` (a move that is not legal in the position),
 //! `unknown-command` (the first word is not a command), `syntax` (a known command
 //! with bad arguments), `version` (an unsupported protocol version), `game-over`
-//! (a well-formed `choose` or `play` after the game has ended), `unsupported` (a
-//! well-formed command this player cannot do, such as `eval` to a player that
-//! cannot evaluate) and `failed` (the player behind the engine broke down; the
-//! detail says why). A resignation is not an error: it is the `resign` reply.
-//! The detail must not contain line breaks.
+//! (a well-formed `choose` or `play` after the game has ended) and `failed` (the
+//! player behind the engine broke down; the detail says why). A resignation is
+//! not an error: it is the `resign` reply. The detail must not contain line
+//! breaks.
 //!
-//! A player failure while handling `rules`, `newgame` or `position` is
-//! deferred: the command still answers `ok`, and the next `choose` answers
-//! `error failed` with the reason. A later `rules`, `newgame` or `position`
-//! that succeeds clears it.
+//! A player failure while handling `rules` or `newgame` is deferred: the command
+//! still answers `ok`, and the next `choose` answers `error failed` with the
+//! reason. A later `rules` or `newgame` that succeeds clears it.
+//!
+//! `position` does not start a new game, so an engine may keep what it remembers
+//! from earlier moves.
 //!
 //! Scores are in points from the first player's point of view, after komi
 //! (positive favors the first player), written with an explicit sign. `exact`

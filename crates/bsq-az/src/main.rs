@@ -17,7 +17,8 @@ use bsq_az::{
     play_against_itself, write_records,
 };
 use bsq_core::{Rules, Topology};
-use clap::{Args, Parser, Subcommand, ValueEnum, value_parser};
+use bsq_players::RulesPreset;
+use clap::{Args, Parser, Subcommand, value_parser};
 use rand::{SeedableRng, rngs::StdRng};
 
 use crate::{
@@ -154,30 +155,12 @@ struct NetOptions {
     device: Device,
 }
 
-/// A named set of rules, chosen with `--rules`.
-#[derive(Clone, Copy, ValueEnum)]
-enum RulesPreset {
-    /// British Squares: a plane board, komi 2.
-    Squares,
-    /// British Donuts: a torus board, komi 2.
-    Donuts,
-}
-
-impl RulesPreset {
-    fn rules(self) -> Rules {
-        match self {
-            Self::Squares => Rules::BRITISH_SQUARES,
-            Self::Donuts => Rules::BRITISH_DONUTS,
-        }
+/// Fails unless a net for the variant with `net_topology` can play by `rules`.
+fn check_net(rules: Rules, net_topology: Topology) -> Result<(), String> {
+    if rules.topology == net_topology {
+        return Ok(());
     }
-
-    /// Fails unless a net for the variant with `net_topology` can play these rules.
-    fn check_net(self, net_topology: Topology) -> Result<(), String> {
-        if self.rules().topology == net_topology {
-            return Ok(());
-        }
-        Err("the net is for the other variant than --rules says".to_owned())
-    }
+    Err("the net is for the other variant than --rules says".to_owned())
 }
 
 fn parse_chance(text: &str) -> Result<f64, String> {
@@ -192,7 +175,7 @@ impl NetOptions {
         let runtime = OnnxRuntime::load(&self.onnx_runtime).map_err(|error| error.to_string())?;
         let evaluator = NetEvaluator::load(&runtime, &self.net, self.device)
             .map_err(|error| error.to_string())?;
-        self.rules.check_net(evaluator.topology())?;
+        check_net(self.rules.rules(), evaluator.topology())?;
         Ok(evaluator)
     }
 }
@@ -287,9 +270,9 @@ mod tests {
 
     #[test]
     fn a_net_for_the_other_variant_is_refused() {
-        assert!(RulesPreset::Squares.check_net(Topology::Plane).is_ok());
-        assert!(RulesPreset::Donuts.check_net(Topology::Torus).is_ok());
-        assert!(RulesPreset::Squares.check_net(Topology::Torus).is_err());
-        assert!(RulesPreset::Donuts.check_net(Topology::Plane).is_err());
+        assert!(check_net(Rules::BRITISH_SQUARES, Topology::Plane).is_ok());
+        assert!(check_net(Rules::BRITISH_DONUTS, Topology::Torus).is_ok());
+        assert!(check_net(Rules::BRITISH_SQUARES, Topology::Torus).is_err());
+        assert!(check_net(Rules::BRITISH_DONUTS, Topology::Plane).is_err());
     }
 }

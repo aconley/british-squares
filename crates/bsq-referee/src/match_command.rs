@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use bsq_referee::{Tally, player_from_spec, run_series};
 use clap::Args;
 
-use crate::cli::{GameLog, SeriesOptions};
+use crate::cli::{GameLog, SeriesOptions, describe_spec};
 
 /// The options of `match`.
 #[derive(Args)]
@@ -13,14 +13,14 @@ pub struct MatchArgs {
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The first player: random, greedy, easy, medium, hard or perfect, each with an optional :SEED, or cmd:<command line>"
+        help = describe_spec("The first player")
     )]
     first: String,
 
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The second player: random, greedy, easy, medium, hard or perfect, each with an optional :SEED, or cmd:<command line>"
+        help = describe_spec("The second player")
     )]
     second: String,
 
@@ -48,7 +48,7 @@ pub fn run(args: MatchArgs) -> Result<ExitCode, String> {
         args.games,
         options.game.rules(),
         &options.game.limits(),
-        |record| log.add(record),
+        |record, _| log.add(record),
     );
     print_summary(&tallies);
     log.finish()

@@ -6,13 +6,28 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use bsq_built_in::BuiltInPlayer;
 use bsq_core::Rules;
-use bsq_players::SearchLimits;
+use bsq_players::{RulesPreset, SearchLimits};
 use bsq_referee::{GameRecord, Termination};
-use clap::{Args, ValueEnum};
+use clap::Args;
 
 /// The default slack for subprocess replies, in seconds.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 5;
+
+/// The most slack that can be asked for: a day. The end of a far longer wait would be too
+/// late for the clock to express.
+const MAX_TIMEOUT_SECS: u64 = 24 * 60 * 60;
+
+/// The help for an option that takes a player SPEC, after `subject`, which says what
+/// the player is for.
+pub fn describe_spec(subject: &str) -> String {
+    let names: Vec<_> = BuiltInPlayer::all().iter().map(|p| p.name()).collect();
+    format!(
+        "{subject}: {}, each with an optional :SEED, or cmd:<command line>",
+        names.join(", ")
+    )
+}
 
 /// The options that say which game is played and how hard players may think.
 #[derive(Args)]
@@ -63,7 +78,8 @@ pub struct SeriesOptions {
     /// Slack for subprocess replies, in seconds. The handshake and quick
     /// commands get T; getting ready for a game gets at least a minute; `choose`
     /// gets the movetime plus T, or no limit when there is no movetime.
-    #[arg(long, value_name = "T", default_value_t = DEFAULT_TIMEOUT_SECS)]
+    #[arg(long, value_name = "T", default_value_t = DEFAULT_TIMEOUT_SECS,
+          value_parser = clap::value_parser!(u64).range(..=MAX_TIMEOUT_SECS))]
     pub timeout_secs: u64,
 
     /// Base seed for built-in players without their own: the first gets S, the
@@ -147,23 +163,5 @@ impl GameLog {
             return Ok(ExitCode::FAILURE);
         }
         Ok(ExitCode::SUCCESS)
-    }
-}
-
-/// A named set of rules, chosen with `--rules`.
-#[derive(Clone, Copy, ValueEnum)]
-enum RulesPreset {
-    /// British Squares: a plane board, komi 2.
-    Squares,
-    /// British Donuts: a torus board, komi 2.
-    Donuts,
-}
-
-impl RulesPreset {
-    fn rules(self) -> Rules {
-        match self {
-            Self::Squares => Rules::BRITISH_SQUARES,
-            Self::Donuts => Rules::BRITISH_DONUTS,
-        }
     }
 }

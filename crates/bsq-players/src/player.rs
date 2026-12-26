@@ -82,9 +82,8 @@ pub trait Player {
     /// Called before each new game, so that the player can get ready for `rules`
     /// and drop anything it remembers from the previous game. Slow preparation
     /// belongs here rather than in the first [`choose_move`](Self::choose_move),
-    /// whose time may be limited. Keep its result for later games: a caller may
-    /// start a new game under the same rules as often as before every move. Does
-    /// nothing by default.
+    /// whose time may be limited. Keep its result for later games under the same
+    /// rules. Does nothing by default.
     fn new_game(&mut self, rules: Rules) -> Result<(), PlayerError> {
         let _ = rules;
         Ok(())

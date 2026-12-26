@@ -55,7 +55,7 @@ impl GameRecord {
     /// | key | type | meaning |
     /// |---|---|---|
     /// | `v` | integer | format version, currently 1 |
-    /// | `first`, `second` | string | player names; built-ins carry their seed (`random:9`) so the game can be reproduced |
+    /// | `first`, `second` | string | player names; built-ins carry their seed (`random:9`) so the whole series can be reproduced |
     /// | `topology` | string | `plane` or `torus` |
     /// | `komi` | integer | the komi |
     /// | `movetime_ms`, `depth` | integer | the search limits; each present only if set |

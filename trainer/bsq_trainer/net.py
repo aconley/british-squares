@@ -101,8 +101,8 @@ class BoardNet(nn.Module):
     def __init__(
         self,
         rules: RulesPreset,
-        channels: int = 64,
-        blocks: int = 6,
+        channels: int,
+        blocks: int,
         design: TrunkDesign = TrunkDesign.CONVOLUTIONAL,
     ) -> None:
         """Creates a net with random weights.

@@ -44,8 +44,6 @@ pub enum Command {
     Play(Move),
     /// `choose [movetime <ms>] [depth <n>]`.
     Choose(ChooseLimits),
-    /// `eval`.
-    Eval,
     /// `legal`.
     Legal,
     /// `show`.
@@ -84,7 +82,6 @@ impl Command {
             }
             "play" => Self::Play(parse_value(expect(&mut tokens, "move")?)?),
             "choose" => Self::Choose(parse_choose_limits(&mut tokens)?),
-            "eval" => Self::Eval,
             "legal" => Self::Legal,
             "show" => Self::Show,
             "quit" => Self::Quit,
@@ -163,7 +160,6 @@ impl fmt::Display for Command {
                 }
                 Ok(())
             }
-            Self::Eval => f.write_str("eval"),
             Self::Legal => f.write_str("legal"),
             Self::Show => f.write_str("show"),
             Self::Quit => f.write_str("quit"),

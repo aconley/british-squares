@@ -8,9 +8,10 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bsq_core::{Move, Position, Rules, Topology};
+use bsq_core::{Move, Position, Rules};
 use bsq_oracle::Solution;
-use clap::{Parser, Subcommand, ValueEnum};
+use bsq_players::RulesPreset;
+use clap::{Parser, Subcommand};
 
 use crate::query::report;
 
@@ -52,24 +53,6 @@ enum Command {
     },
 }
 
-/// A named set of rules, chosen with `--rules`.
-#[derive(Clone, Copy, ValueEnum)]
-enum RulesPreset {
-    /// British Squares, on the plane board.
-    Squares,
-    /// British Donuts, on the torus board.
-    Donuts,
-}
-
-impl RulesPreset {
-    fn topology(self) -> Topology {
-        match self {
-            Self::Squares => Topology::Plane,
-            Self::Donuts => Topology::Torus,
-        }
-    }
-}
-
 fn main() -> ExitCode {
     match run(Cli::parse().command) {
         Ok(()) => ExitCode::SUCCESS,
@@ -90,7 +73,7 @@ fn run(command: Command) -> Result<(), String> {
             let mut partial = out.clone().into_os_string();
             partial.push(".partial");
             let mut file = File::create(&partial).map_err(failed)?;
-            let solution = Solution::compute(rules.topology());
+            let solution = Solution::compute(rules.rules().topology);
             file.write_all(&solution.to_bytes()).map_err(failed)?;
             fs::rename(&partial, &out).map_err(failed)?;
             print(report(&solution, &start(&solution)))

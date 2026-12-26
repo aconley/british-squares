@@ -22,7 +22,7 @@ def main() -> None:
     args = parser.parse_args()
 
     torch.manual_seed(0)
-    net = BoardNet(args.rules)
+    net = BoardNet(args.rules, channels=32, blocks=4)
     planes = torch.from_numpy(np.fromfile(args.folder / "planes", "<f4")).reshape(-1, 5, 5, 5)
     # Seeing the positions in training mode brings the answers into a normal range.
     net(planes)

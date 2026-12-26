@@ -12,8 +12,8 @@ is built. It has:
 - the metadata entry `rules`, `squares` or `donuts`, so that a net can't be used
   for the wrong variant by mistake.
 
-Run `python -m bsq_trainer.export --help` to export a net with random weights,
-which is enough to try out the programs that use one.
+Run `python -m bsq_trainer.export --help` to export a net of the default size with random
+weights, which is enough to try out the programs that use one.
 """
 
 import argparse
@@ -23,6 +23,7 @@ from pathlib import Path
 import torch
 from torch import Tensor, nn
 
+from bsq_trainer.config import Config
 from bsq_trainer.net import BOARD_SIZE, INPUT_PLANES, BoardNet, RulesPreset
 
 # At every export, it warns that it can't handle nets that use `torchvision`, a package
@@ -75,7 +76,8 @@ def main() -> None:
     parser.add_argument("path", type=Path, help="the file to write")
     args = parser.parse_args()
     torch.manual_seed(args.seed)
-    export_net(BoardNet(args.rules), args.path)
+    config = Config(rules=args.rules)
+    export_net(BoardNet(config.rules, config.channels, config.blocks), args.path)
 
 
 if __name__ == "__main__":

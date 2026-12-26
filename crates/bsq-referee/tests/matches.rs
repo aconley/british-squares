@@ -22,7 +22,7 @@ fn series(rules: Rules, seed: u64, games: u32) -> (Vec<GameRecord>, [bsq_referee
         games,
         rules,
         &SearchLimits::default(),
-        |r| records.push(r.clone()),
+        |r, _| records.push(r.clone()),
     );
     (records, tallies)
 }
@@ -39,7 +39,7 @@ fn perfect_never_loses_at_fair_komi() {
         20,
         Rules::BRITISH_DONUTS,
         &limits,
-        |_| (),
+        |_, _| (),
     );
     assert_eq!((perfect.wins + perfect.draws, perfect.losses), (20, 0));
 }
@@ -318,7 +318,7 @@ fn an_engine_that_answers_resign_resigns_and_stays_usable() {
         2,
         Rules::BRITISH_SQUARES,
         &SearchLimits::default(),
-        |record| assert_eq!(record.termination, Termination::Resigned, "{record:?}"),
+        |record, _| assert_eq!(record.termination, Termination::Resigned, "{record:?}"),
     );
     assert_eq!(resigner.losses, 2);
     let _ = std::fs::remove_dir_all(dir);

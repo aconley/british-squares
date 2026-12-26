@@ -1,6 +1,6 @@
 //! Tournaments in which every player meets every other.
 
-use bsq_core::Rules;
+use bsq_core::{Rules, Side};
 use bsq_oracle::Solution;
 use bsq_players::{Player, SearchLimits};
 
@@ -52,19 +52,20 @@ pub fn run_tournament(
         // Split the players so that both of a pair can be borrowed at once.
         let (before, rest) = players.split_at_mut(b);
         for (a, player_a) in before.iter_mut().enumerate() {
-            let mut a_moves_first = true;
             let [tally_a, tally_b] = run_series(
                 player_a.as_mut(),
                 rest[0].as_mut(),
                 games_per_pair,
                 rules,
                 limits,
-                |record| {
+                |record, a_side| {
                     let grades = grade_game(record, solution);
-                    let (first, second) = if a_moves_first { (a, b) } else { (b, a) };
+                    let (first, second) = match a_side {
+                        Side::First => (a, b),
+                        Side::Second => (b, a),
+                    };
                     standings[first].grade.add(&grades.first);
                     standings[second].grade.add(&grades.second);
-                    a_moves_first = !a_moves_first;
                     on_game(record);
                 },
             );

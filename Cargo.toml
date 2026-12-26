@@ -13,8 +13,8 @@ publish = false
 unsafe_code = "forbid"
 missing_docs = "warn"
 
-# Optimize release builds across crates: the search and the exact solver that
-# come later are CPU-bound.
+# Optimize release builds across crates: the searches and the exact solver are
+# CPU-bound.
 [profile.release]
 lto = "thin"
 codegen-units = 1

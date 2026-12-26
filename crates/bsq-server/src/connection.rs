@@ -7,7 +7,8 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use bsq_core::Rules;
+use bsq_players::RulesPreset;
+use clap::ValueEnum;
 
 use crate::analysis::Analyst;
 use crate::message::{AsString, ClientMessage, ServerMessage, Variant};
@@ -124,15 +125,15 @@ fn handle(
 }
 
 fn welcome(settings: &Settings) -> ServerMessage {
-    let variants = [Rules::BRITISH_SQUARES, Rules::BRITISH_DONUTS];
     ServerMessage::Welcome {
         engines: settings.engines.iter().map(|e| e.name.clone()).collect(),
-        variants: variants
-            .map(|rules| Variant {
-                topology: AsString(rules.topology),
-                default_komi: rules.komi,
+        variants: RulesPreset::value_variants()
+            .iter()
+            .map(|preset| Variant {
+                topology: AsString(preset.rules().topology),
+                default_komi: preset.rules().komi,
             })
-            .into(),
+            .collect(),
     }
 }
 

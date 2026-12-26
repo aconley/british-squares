@@ -4,19 +4,19 @@ use std::io::{self, BufWriter};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::LazyLock;
 
 use bsq_az::{AlphaZeroPlayer, Device, EvaluatorError, NetEvaluator, OnnxRuntime};
-use bsq_oracle::PerfectPlayer;
-use bsq_players::{GreedyPlayer, Player, RandomPlayer};
-use bsq_search::{AlphaBetaPlayer, Level};
-use clap::{Parser, ValueEnum};
+use bsq_built_in::BuiltInPlayer;
+use bsq_players::Player;
+use clap::{Parser, ValueEnum, builder::PossibleValue};
 
 /// Speaks the British Squares text protocol on stdin and stdout.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
     /// The player that chooses moves.
-    #[arg(long, value_enum, default_value_t = PlayerKind::Greedy)]
+    #[arg(long, value_enum, default_value_t = PlayerKind::BuiltIn(BuiltInPlayer::Greedy))]
     player: PlayerKind,
 
     /// Seed for the player's random choices. `alphazero` makes none.
@@ -38,25 +38,35 @@ struct Cli {
 }
 
 /// The players this engine can run.
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy)]
 enum PlayerKind {
-    /// Picks a uniformly random legal move.
-    Random,
-    /// Leaves the opponent the fewest legal placements.
-    Greedy,
-    /// Never gives a point away: looks moves up in the solved game. Solves it
-    /// when a game starts, which takes about ten seconds for British Squares.
-    Perfect,
-    /// Searches, looking only at its own next move.
-    Easy,
-    /// Searches five moves ahead, counting both sides'.
-    Medium,
-    /// Searches as far ahead as the time allows, usually to the end of the game.
-    Hard,
-    /// Searches with a neural net that learned by playing against itself. Needs
-    /// `--net` and `--onnx-runtime`.
-    #[value(name = "alphazero")]
+    BuiltIn(BuiltInPlayer),
     AlphaZero,
+}
+
+// Written by hand, because the derived one can't take in the names of the built-in
+// players.
+impl ValueEnum for PlayerKind {
+    fn value_variants<'a>() -> &'a [Self] {
+        static KINDS: LazyLock<Vec<PlayerKind>> = LazyLock::new(|| {
+            let built_in = BuiltInPlayer::all().iter().copied();
+            built_in
+                .map(PlayerKind::BuiltIn)
+                .chain([PlayerKind::AlphaZero])
+                .collect()
+        });
+        &KINDS
+    }
+
+    fn to_possible_value(&self) -> Option<PossibleValue> {
+        match self {
+            Self::BuiltIn(player) => player.to_possible_value(),
+            Self::AlphaZero => Some(PossibleValue::new("alphazero").help(
+                "Searches with a neural net that learned by playing against itself. \
+                 Needs `--net` and `--onnx-runtime`",
+            )),
+        }
+    }
 }
 
 impl Cli {
@@ -65,14 +75,8 @@ impl Cli {
         if has_net_options && !matches!(self.player, PlayerKind::AlphaZero) {
             return Err("--net and --onnx-runtime need --player alphazero".to_owned());
         }
-        let seed = self.seed;
         Ok(match self.player {
-            PlayerKind::Random => Box::new(RandomPlayer::new(seed)),
-            PlayerKind::Greedy => Box::new(GreedyPlayer::new(seed)),
-            PlayerKind::Perfect => Box::new(PerfectPlayer::new(seed)),
-            PlayerKind::Easy => Box::new(AlphaBetaPlayer::new(Level::Easy, seed)),
-            PlayerKind::Medium => Box::new(AlphaBetaPlayer::new(Level::Medium, seed)),
-            PlayerKind::Hard => Box::new(AlphaBetaPlayer::new(Level::Hard, seed)),
+            PlayerKind::BuiltIn(player) => player.build(self.seed),
             PlayerKind::AlphaZero => {
                 let (Some(net), Some(library)) = (&self.net, &self.onnx_runtime) else {
                     unreachable!("clap requires both options for this player");

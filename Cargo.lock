@@ -173,6 +173,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bsq-built-in"
+version = "0.1.0"
+dependencies = [
+ "bsq-oracle",
+ "bsq-players",
+ "bsq-search",
+ "clap",
+]
+
+[[package]]
 name = "bsq-core"
 version = "0.1.0"
 dependencies = [
@@ -186,12 +196,11 @@ name = "bsq-engine"
 version = "0.1.0"
 dependencies = [
  "bsq-az",
+ "bsq-built-in",
  "bsq-core",
- "bsq-oracle",
  "bsq-players",
  "bsq-protocol",
  "bsq-referee",
- "bsq-search",
  "clap",
 ]
 
@@ -211,6 +220,7 @@ name = "bsq-players"
 version = "0.1.0"
 dependencies = [
  "bsq-core",
+ "clap",
  "proptest",
  "rand 0.10.5",
 ]
@@ -227,11 +237,11 @@ dependencies = [
 name = "bsq-referee"
 version = "0.1.0"
 dependencies = [
+ "bsq-built-in",
  "bsq-core",
  "bsq-oracle",
  "bsq-players",
  "bsq-protocol",
- "bsq-search",
  "clap",
  "proptest",
  "serde",
@@ -254,6 +264,7 @@ name = "bsq-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bsq-built-in",
  "bsq-core",
  "bsq-oracle",
  "bsq-players",

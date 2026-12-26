@@ -183,8 +183,8 @@ impl Tally {
 
 /// Plays `games` games between `a` and `b`, with `a` moving first in the
 /// even-numbered ones (counting from 0) and `b` in the odd ones. Calls
-/// `on_game` with each record as it finishes, and returns the tallies for `a`
-/// and `b`.
+/// `on_game` with each record as it finishes and the side that `a` played, and
+/// returns the tallies for `a` and `b`.
 ///
 /// A subprocess player that fails forfeits that game and, since it is dead,
 /// every remaining game too: the failures show up as
@@ -199,18 +199,16 @@ pub fn run_series<'a>(
     games: u32,
     rules: Rules,
     limits: &SearchLimits,
-    mut on_game: impl FnMut(&GameRecord),
+    mut on_game: impl FnMut(&GameRecord, Side),
 ) -> [Tally; 2] {
     let mut tallies = [Tally::new(a.name()), Tally::new(b.name())];
     for game in 0..games {
-        let a_first = game % 2 == 0;
-        let record = if a_first {
-            play_game(a, b, rules, limits)
+        let (a_side, record) = if game % 2 == 0 {
+            (Side::First, play_game(a, b, rules, limits))
         } else {
-            play_game(b, a, rules, limits)
+            (Side::Second, play_game(b, a, rules, limits))
         };
-        on_game(&record);
-        let a_side = if a_first { Side::First } else { Side::Second };
+        on_game(&record, a_side);
         match record.winner {
             None => tallies.iter_mut().for_each(|t| t.draws += 1),
             Some(side) if side == a_side => {

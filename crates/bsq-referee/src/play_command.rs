@@ -11,7 +11,7 @@ use bsq_players::{Game, SearchLimits};
 use bsq_referee::{Termination, play_game, player_from_spec};
 use clap::{Args, ValueEnum};
 
-use crate::cli::{DEFAULT_TIMEOUT_SECS, GameOptions};
+use crate::cli::{DEFAULT_TIMEOUT_SECS, GameOptions, describe_spec};
 use crate::human::{HumanPlayer, INPUT_ENDED};
 
 /// The opponent's move time when neither `--movetime` nor `--depth` is given.
@@ -23,7 +23,7 @@ pub struct PlayArgs {
     #[arg(
         long,
         value_name = "SPEC",
-        help = "The opponent: random, greedy, easy, medium, hard or perfect, each with an optional :SEED, or cmd:<command line>"
+        help = describe_spec("The opponent")
     )]
     opponent: String,
 
